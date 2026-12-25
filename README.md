@@ -38,7 +38,7 @@ Send the three demo payments of 4,000. The limit is 10,000. The auditor reads 0,
 ## How it works
 
 - `contracts/src/ThresholdToken.sol` is an ERC-7984 token. It counts inside `_update`, which every
-  transfer goes through, so no transfer can skip the count.
+  transfer goes through, so no transfer between two accounts can skip the count.
 - For each payment it adds the encrypted amount to the encrypted total, compares that with the limit,
   and selects either 0 or the total for the auditor.
 - Each sender has one total per UTC day, so an earlier day stays readable. A total never wraps to 0.
@@ -61,6 +61,8 @@ decrypt what. Some of them run the page's own chain client against the real cont
 - Addresses and times stay public.
 - It does not connect wallets that belong to the same person: each wallet has its own total.
 - A day is a UTC calendar day, not the last 24 hours.
+- The contract stores the whole history in lists that grow without end. A real token would leave that to an
+  indexer.
 - Only payments in this token are counted. Its faucet is open and it has no value.
 - It is a demo, not legal advice and not a compliance product.
 
