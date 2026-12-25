@@ -9,3 +9,5 @@
 | 2026-12-24 | Claude | Reviewed `web/`, fixed two page bugs, added the test that compares the page with the contract |
 | 2026-12-24 | Grok Bot | Made the demo and the auditor view fit on one screen, from `docs/tasks/bnb-ui-fit.md` |
 | 2026-12-24 | Claude | Reviewed the layout and fixed two places where Mac fonts made the page too wide or too tall |
+| 2026-12-24 | Grok Bot | New look for the payment page, from `docs/tasks/cordon-minimalist-ui.md` |
+| 2026-12-24 | Claude Code | Reviewed the new look on macOS, and found the missing gauge background and the low-contrast text that Grok Bot then fixed |
