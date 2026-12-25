@@ -6,6 +6,8 @@
     "start": "python3 -m http.server 8770",
     "build": "../contracts/node_modules/.bin/tsc --ignoreConfig src/app.ts src/mock-client.ts --module es2022 --target es2022 --lib es2022,dom,dom.iterable --moduleResolution bundler --strict --outDir . --rootDir src",
     "test": "node --test test/client.test.mjs test/adapter.test.mjs test/browser.test.mjs",
-    "screenshots": "SCREENSHOTS=1 node --test test/client.test.mjs test/adapter.test.mjs test/browser.test.mjs"
+    "screenshots": "SCREENSHOTS=1 node --test test/client.test.mjs test/adapter.test.mjs test/browser.test.mjs",
+    "build:live": "NODE_PATH=../contracts/node_modules ../contracts/node_modules/.bin/esbuild src/live/index.ts src/live/encrypt-worker.ts --bundle --format=esm --splitting --minify --target=es2022 --external:node:url --outdir=live",
+    "check:live": "../contracts/node_modules/.bin/tsc -p tsconfig.live.json"
   }
 }

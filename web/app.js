@@ -5,7 +5,7 @@ import { INITIAL, canWrite, describe, isBusy, sessionOf, transition } from "./ui
 const $ = (id) => document.getElementById(id);
 const DEMO = [4000n * USD, 4000n * USD, 4000n * USD];
 const WRITE_CONTROLS = ["demo-next", "pay-send", "mint", "burn", "self-transfer"];
-const adapter = createChainAdapter(location.search);
+let adapter;
 let state = INITIAL;
 let reading;
 /** What the payer and the auditor could read right after each demo payment. */
@@ -318,6 +318,7 @@ function renderMode() {
     $("next-day-field").hidden = !adapter.advanceDay;
 }
 window.addEventListener("DOMContentLoaded", async () => {
+    adapter = await createChainAdapter(location.search);
     const select = $("sender-select");
     renderMode();
     adapter.onWalletChange(recheckWallet);

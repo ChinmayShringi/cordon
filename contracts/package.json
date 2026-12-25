@@ -26,7 +26,8 @@
   "scripts": {
     "compile": "hardhat build",
     "test": "hardhat test",
-    "measure:hcu": "hardhat run scripts/measure-hcu.ts"
+    "measure:hcu": "hardhat run scripts/measure-hcu.ts",
+    "deploy:testnet": "hardhat --build-profile production ignition deploy ignition/modules/ThresholdToken.ts --network bscTestnet"
   },
   "dependencies": {
     "@fhevm/solidity": "^0.14.9",

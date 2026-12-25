@@ -1,7 +1,7 @@
 // Page logic for the three views. Reaches the chain only through the chain adapter.
 import { USD, U64_MAX } from "./mock-client.js";
 import { createChainAdapter } from "./chain.js";
-import type { Reading, Write } from "./chain-adapter.js";
+import type { ChainAdapter, Reading, Write } from "./chain-adapter.js";
 import { INITIAL, canWrite, describe, isBusy, sessionOf, transition, type Intent, type UiEvent, type UiState } from "./ui-state.js";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -9,7 +9,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const DEMO = [4_000n * USD, 4_000n * USD, 4_000n * USD];
 const WRITE_CONTROLS = ["demo-next", "pay-send", "mint", "burn", "self-transfer"];
 
-const adapter = createChainAdapter(location.search);
+let adapter: ChainAdapter;
 let state: UiState = INITIAL;
 let reading: Reading | undefined;
 /** What the payer and the auditor could read right after each demo payment. */
@@ -320,6 +320,7 @@ function renderMode() {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
+  adapter = await createChainAdapter(location.search);
   const select = $<HTMLSelectElement>("sender-select");
   renderMode();
   adapter.onWalletChange(recheckWallet);

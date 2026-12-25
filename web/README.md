@@ -56,17 +56,35 @@ while sending or confirming offers "Check status", which only reads, so nothing 
 To rehearse in the stand-in: `?fail=signing` (or `encrypting`, `sending`, `confirming`, `decrypting`)
 fails that stage once, and `?pace=1500` sets how many milliseconds each simulated stage takes.
 
-## Plugging in the live client
+## The live client
 
-1. Implement `ChainAdapter` from `src/chain-adapter.ts` with `mode: "live"`. `src/wallet.ts` already
-   does connect, chain 97 check and network switch.
-2. Return it from `createChainAdapter` in `src/chain.ts`.
-3. Run `npm run build`.
+`src/live/` runs the same page on BSC testnet. It is ready and waits for a deployed token.
 
-The adapter owns the contract address, the FHE relayer and the demo auditor's public key material.
-`write` must check chain 97 again before it asks for a signature. `payer` and `auditorView` are `null`
-when the session may not decrypt them. Leave out `advanceDay` and `reset`; the page hides what is
-missing. The page title and share tags in `index.html` still say "testnet mock" and need an edit then.
+| File | What it does |
+|---|---|
+| `adapter.ts` | The `ChainAdapter` over the token. No packages, so the tests run it against the real contract |
+| `reader.ts` | Decrypts values. One signed permit per account, every value once, waits for a new value |
+| `encrypt-worker.ts` | Encrypts an amount in a worker, so the page never freezes |
+| `auditor.ts` | The public demo auditor. Its key comes from a sentence in the file: it is not a secret |
+| `index.ts` | Connects all of it to chain 97, the browser wallet and Zama's public testnet service |
+
+To go live after the deployment (see `../contracts/README.md`):
+
+1. Put the token address into `src/deployment.ts`.
+2. Run `npm run build` and `npm run build:live`. The second one writes `live/` (5.8 MB, not in git).
+3. Edit the page title and share tags in `index.html`, which still say "testnet mock".
+
+`?stand-in` still opens the rehearsal page. `npm run check:live` checks the types.
+
+**Measured on Dec 25, 2026**, in Chrome on an Apple M5: Zama's testnet service accepted a real encrypted
+amount after 10 seconds the first time and 6 seconds the next time. The page never stood still for more
+than 21 ms. A visitor who only looks does not download the encryption part.
+
+**What the visitor sees.** The auditor view is always decrypted with the public demo key, so a visitor
+without a wallet sees it change. In a real deployment only the auditor could. Amounts, balance and total of
+a payer show only when that payer's wallet is connected.
+
+**Not checked yet:** a real wallet extension, and decryption by Zama's service. Both need the deployment.
 
 ## Mock contract client interface
 
@@ -113,6 +131,8 @@ test checks that the page matches that file. The mock client does not measure co
 - `src/app.ts`: renders the three views from the adapter.
 - `src/chain-adapter.ts`: the boundary between the page and a chain.
 - `src/chain.ts`: picks the adapter.
+- `src/deployment.ts`: the address of the token.
+- `src/live/`: the live adapter, built by `npm run build:live`.
 - `src/stand-in.ts`: the local stand-in adapter over the mock client.
 - `src/ui-state.ts`: the state machine and its copy.
 - `src/wallet.ts`: browser wallet access, chain 97 only.

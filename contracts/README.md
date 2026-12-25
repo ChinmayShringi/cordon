@@ -32,6 +32,20 @@ npx hardhat run scripts/measure-hcu.ts
 `@fhevm/solidity@0.11.1`, while this project uses `@fhevm/solidity@0.14.9`. The contracts compile and
 the tests pass with 0.14.9.
 
+## Deploy to BSC testnet
+
+Use a new wallet that holds nothing but free test BNB. Deploying takes about 2.2 million gas.
+
+```bash
+npx hardhat keystore set BSC_TESTNET_PRIVATE_KEY   # asks for the key, keeps it encrypted outside this folder
+npm run deploy:testnet
+npx hardhat --build-profile production ignition verify chain-97
+```
+
+The auditor is the public demo auditor of `../web/src/live/auditor.ts`, and the limit is 10,000. Then follow
+"The live client" in `../web/README.md`. To rehearse without a network or a key, leave out `--network`:
+`npx hardhat --build-profile production ignition deploy ignition/modules/ThresholdToken.ts`.
+
 ## Measured HCU per payment (local mock)
 
 From `npx hardhat run scripts/measure-hcu.ts`, see `scripts/hcu-results.json`:
@@ -67,3 +81,5 @@ less, but the sender's total would then be the payment's own handle, which the p
 - Only transfers of this token are counted. Payments in any other token, including Zama's cUSDCMock, are not.
 - The open faucet and burn are for tests. Together they could move value without being counted.
 - Nothing is deployed. A BSC testnet deployment needs the user's wallet.
+- The contract stores every movement in a list, because public servers refuse searches through old events.
+  The list grows without end, which is fine for a demo and too costly for a real token.

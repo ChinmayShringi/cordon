@@ -34,12 +34,21 @@ contract ThresholdToken is ERC7984, ZamaMultiChainConfig {
         euint64 auditorView; // encrypted: 0 if total <= dailyLimit, else total; allowed to the auditor
     }
 
+    /// @dev One movement of tokens, as anyone sees it. `from` is 0 for a mint, `to` is 0 for a burn.
+    struct Entry {
+        address from;
+        uint64 day;
+        address to;
+        euint64 amount; // the amount actually moved; only `from` and `to` may decrypt it
+    }
+
     /// @notice The account allowed to decrypt auditor views.
     address public immutable auditor;
     /// @notice The published daily limit, in token units. A total equal to the limit is not disclosed.
     uint64 public immutable dailyLimit;
 
     mapping(address sender => mapping(uint64 day => DayBucket)) private _buckets;
+    Entry[] private _entries;
 
     /// @notice Emitted for every counted transfer. Carries no amount.
     event PaymentRecorded(address indexed sender, address indexed payee, uint64 indexed day, euint64 auditorView);
@@ -81,9 +90,22 @@ contract ThresholdToken is ERC7984, ZamaMultiChainConfig {
         return _buckets[sender][day].auditorView;
     }
 
+    /// @notice The newest `count` movements, oldest first, and how many exist in total. Public RPC
+    ///         servers limit or refuse searches through old events, so a page reads the history here.
+    ///         It holds nothing that the transfer events do not already show.
+    function recentEntries(uint256 count) external view returns (uint256 total, Entry[] memory entries) {
+        total = _entries.length;
+        if (count > total) count = total;
+        entries = new Entry[](count);
+        for (uint256 i = 0; i < count; ++i) {
+            entries[i] = _entries[total - count + i];
+        }
+    }
+
     /// @dev Moves the tokens, then counts the amount actually moved when both sides are accounts.
     function _update(address from, address to, euint64 amount) internal override returns (euint64 transferred) {
         transferred = super._update(from, to, amount);
+        _entries.push(Entry({from: from, day: currentDay(), to: to, amount: transferred}));
         if (from != address(0) && to != address(0) && from != to) {
             _record(from, to, transferred);
         }

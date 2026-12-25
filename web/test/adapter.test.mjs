@@ -5,6 +5,7 @@ import { INITIAL, canWrite, describe as notice, transition } from "../ui-state.j
 import { connectWallet, switchToBscTestnet, watchWallet } from "../wallet.js";
 import { createStandInAdapter } from "../stand-in.js";
 import { createChainAdapter } from "../chain.js";
+import { DEPLOYMENT } from "../deployment.js";
 import { ACCOUNTS, USD } from "../mock-client.js";
 
 const WALLET = { role: "wallet", account: "0x1234000000000000000000000000000000005678" };
@@ -172,6 +173,7 @@ test("stand-in adapter: a chosen stage fails once, writes nothing, then works", 
   assert.equal((await adapter.read(null)).ledger.length, 0);
 });
 
-test("the factory returns the stand-in until a live client replaces it", () => {
-  assert.equal(createChainAdapter("").mode, "stand-in");
+test("the page runs on the stand-in until a token address is set, and always with ?stand-in", async () => {
+  assert.equal((await createChainAdapter("?stand-in")).mode, "stand-in");
+  if (DEPLOYMENT.token === null) assert.equal((await createChainAdapter("")).mode, "stand-in");
 });

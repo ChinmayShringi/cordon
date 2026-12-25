@@ -18,6 +18,12 @@ export async function connectWallet(provider: Provider | undefined): Promise<Con
   return { kind: "ready", session: { role: "wallet", account } };
 }
 
+/** What the wallet says right now, without opening it. Asked again before every transaction. */
+export async function walletNow(provider: Provider): Promise<{ account: string | undefined; chainId: number }> {
+  const [account] = (await provider.request({ method: "eth_accounts" })) as string[];
+  return { account, chainId: Number(await provider.request({ method: "eth_chainId" })) };
+}
+
 export async function switchToBscTestnet(provider: Provider | undefined): Promise<void> {
   if (!provider) throw new Error("No browser wallet was found");
   try {

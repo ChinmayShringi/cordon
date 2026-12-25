@@ -1,0 +1,36 @@
+{
+  "compilerOptions": {
+    "module": "es2022",
+    "target": "es2022",
+    "lib": [
+      "es2022",
+      "dom",
+      "dom.iterable"
+    ],
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": [],
+    "paths": {
+      "viem": [
+        "../contracts/node_modules/viem/_types/index.d.ts"
+      ],
+      "viem/chains": [
+        "../contracts/node_modules/viem/_types/chains/index.d.ts"
+      ],
+      "viem/accounts": [
+        "../contracts/node_modules/viem/_types/accounts/index.d.ts"
+      ],
+      "@fhevm/sdk/chains": [
+        "../contracts/node_modules/@fhevm/sdk/_types/core/chains/index.d.ts"
+      ],
+      "@fhevm/sdk/viem": [
+        "../contracts/node_modules/@fhevm/sdk/_types/viem/index.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "src/live/*.ts"
+  ]
+}

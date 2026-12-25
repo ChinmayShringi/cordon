@@ -11,6 +11,11 @@ export async function connectWallet(provider) {
         return { kind: "wrong-network", chainId };
     return { kind: "ready", session: { role: "wallet", account } };
 }
+/** What the wallet says right now, without opening it. Asked again before every transaction. */
+export async function walletNow(provider) {
+    const [account] = (await provider.request({ method: "eth_accounts" }));
+    return { account, chainId: Number(await provider.request({ method: "eth_chainId" })) };
+}
 export async function switchToBscTestnet(provider) {
     if (!provider)
         throw new Error("No browser wallet was found");
