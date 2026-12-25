@@ -154,7 +154,9 @@ for (const { name, width } of widths) {
       assert.equal(boxes[1].y, boxes[2].y);
       assert.ok(boxes[0].x < boxes[1].x && boxes[1].x < boxes[2].x);
     } else {
-      assert.ok(boxes[0].y < boxes[1].y && boxes[1].y < boxes[2].y);
+      // On phone the auditor comes first, straight after the demo, then the public explorer and the payer.
+      const [pub, payer, aud] = boxes;
+      assert.ok(aud.y < pub.y && pub.y < payer.y, JSON.stringify(boxes));
     }
     const size = await evaluate("({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth })");
     assert.ok(size.scroll <= size.client, JSON.stringify(size));
@@ -291,3 +293,134 @@ test("a custom amount is used exactly, and one that cannot be used is refused wi
     assert.equal(await evaluate("window.pageErrors"), 0, `amount "${amount}"`);
   }
 });
+
+// Layout fit checks for bnb-ui-fit.
+const rect = (selector) =>
+  evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; })()`);
+
+async function viewportShot(name) {
+  if (!saveShots) return;
+  const r = await send("Page.captureScreenshot", { format: "png" });
+  writeFileSync(join(shotsDir, name), Buffer.from(r.data, "base64"));
+}
+
+function insideViewport(box, height, what) {
+  assert.ok(box.top >= 0 && box.bottom <= height, `${what} is outside the viewport: ${JSON.stringify(box)}`);
+}
+
+for (const reducedMotion of [false, true]) {
+  const tag = reducedMotion ? " with reduced motion" : "";
+  test(`1280x720: demo button, three steps and auditor panel fit on one screen${tag}`, async () => {
+    await open({ width: 1280, height: 720, reducedMotion });
+    for (let payment = 0; payment <= 3; payment++) {
+      if (payment > 0) {
+        await click("demo-next");
+        await settle();
+      }
+      assert.equal(await evaluate("window.scrollY"), 0);
+      insideViewport(await rect("#demo-next"), 720, "demo button");
+      const steps = await evaluate("[...document.querySelectorAll('#steps li')].map((li) => { const r = li.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })");
+      assert.equal(steps.length, 3);
+      steps.forEach((s, i) => insideViewport(s, 720, `step ${i + 1}`));
+      insideViewport(await rect("#auditor-panel"), 720, "auditor panel");
+      insideViewport(await rect("#auditor-value"), 720, "auditor number");
+    }
+    assert.equal(await auditor(), "12,000");
+    if (!reducedMotion) await viewportShot("desktop-720-third-payment.png");
+  });
+
+  test(`390x844: the auditor panel is on screen right after pressing the demo button${tag}`, async () => {
+    await open({ width: 390, height: 844, reducedMotion });
+    await click("demo-next");
+    await settle();
+    assert.equal(await evaluate("window.scrollY"), 0);
+    const button = await rect("#demo-next");
+    const panel = await rect("#auditor-panel");
+    assert.ok(panel.top >= button.bottom, `auditor panel starts below the demo button: ${JSON.stringify({ button, panel })}`);
+    insideViewport(panel, 844, "auditor panel");
+    insideViewport(await rect("#auditor-value"), 844, "auditor number");
+    if (!reducedMotion) await viewportShot("phone-844-after-demo.png");
+    await demoPayments(2);
+    assert.equal(await auditor(), "12,000");
+    insideViewport(await rect("#auditor-panel"), 844, "auditor panel after the third payment");
+    insideViewport(await rect("#auditor-value"), 844, "auditor number after the third payment");
+    const size = await evaluate("({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth })");
+    assert.ok(size.scroll <= size.client, JSON.stringify(size));
+    if (!reducedMotion) await viewportShot("phone-844-third-payment.png");
+  });
+}
+
+// Reads pixels from a screenshot of the current viewport.
+async function pixels() {
+  const r = await send("Page.captureScreenshot", { format: "png" });
+  return r.data;
+}
+
+for (const { name, width, height } of [
+  { name: "phone", width: 390, height: 844 },
+  { name: "desktop", width: 1280, height: 720 },
+]) {
+  test(`${name}: the pink disclosed background reaches the right edge of the auditor column`, async () => {
+    await open({ width, height });
+    await demoPayments(3);
+    assert.equal(await auditorState(), "disclosed");
+    // Scroll so the auditor column is on screen, then compare the column's background just inside
+    // its right border with the background in the middle of the column, away from the panel.
+    await evaluate("document.querySelector('.view-auditor').scrollIntoView({ block: 'start' })");
+    const geo = await evaluate(`(() => {
+      // The outer frame is the bordered .views box, or on phone the auditor column's own border.
+      const frame = document.querySelector('.views');
+      const framed = getComputedStyle(frame).display !== 'contents';
+      const v = (framed ? frame : document.querySelector('.view-auditor')).getBoundingClientRect();
+      const p = document.getElementById('auditor-panel').getBoundingClientRect();
+      return { right: v.right, left: v.left, y: Math.max(v.top + 6, 4), panelTop: p.top, columnLeft: document.querySelector('.view-auditor').getBoundingClientRect().left };
+    })()`);
+    const data = await pixels();
+    const sample = await evaluate(`(async () => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,${data}';
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const at = (x, y) => [...g.getImageData(Math.round(x), Math.round(y), 1, 1).data.slice(0, 3)];
+      return { nearEdge: at(${geo.right} - 4, ${geo.y}), middle: at(${geo.columnLeft} + 6, ${geo.y}), outside: at(${geo.right} + 6, ${geo.y}) };
+    })()`);
+    const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 3);
+    assert.ok(same(sample.nearEdge, sample.middle), `pink stops before the right edge: ${JSON.stringify(sample)}`);
+    assert.ok(!same(sample.outside, sample.middle), `expected the page background outside the column: ${JSON.stringify(sample)}`);
+  });
+
+  test(`${name}: ruled lines do not run through text`, async () => {
+    await open({ width, height });
+    await demoPayments(3);
+    const exposed = await evaluate(`(() => {
+      const opaque = (c) => {
+        const m = c.match(/rgba?\\(([^)]+)\\)/);
+        if (!m) return false;
+        const parts = m[1].split(',').map((x) => Number(x.trim()));
+        return parts.length < 4 || parts[3] >= 0.99;
+      };
+      const covered = (el) => {
+        for (let n = el; n && n !== document.body; n = n.parentElement) {
+          const s = getComputedStyle(n);
+          if (opaque(s.backgroundColor) || s.backgroundImage !== 'none') return true;
+        }
+        return false;
+      };
+      const bad = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+        if (!t.textContent.trim()) continue;
+        const el = t.parentElement;
+        if (el.closest('.sr-only, script, style, option')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        if (!covered(el)) bad.push(el.tagName.toLowerCase() + (el.className ? '.' + el.className : '') + ': ' + t.textContent.trim().slice(0, 40));
+      }
+      return bad;
+    })()`);
+    assert.deepEqual(exposed, [], "text sits directly on the ruled paper");
+  });
+}

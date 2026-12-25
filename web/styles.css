@@ -52,6 +52,8 @@ body {
 .label-local { border-color: transparent; letter-spacing: 0.02em; }
 
 .masthead, .demo, .daybar, .views, .facts, .limits { max-width: 1240px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
+/* The views frame has no side padding, so a disclosed auditor column is pink right up to the frame's edge. */
+.views { padding-left: 0; padding-right: 0; }
 
 .masthead { padding-top: 28px; padding-bottom: 8px; }
 .kicker { margin: 0; font-family: var(--mono); font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-soft); }
@@ -251,3 +253,104 @@ code { font-family: var(--mono); font-size: 0.9em; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Desktop fit: on a 1280x720 screen the demo button, the three steps and the auditor panel
+   share one screen, so the video can show the reveal without scrolling. */
+@media (min-width: 861px) {
+  .labels { padding-top: 6px; padding-bottom: 6px; }
+  .masthead { padding-top: 12px; padding-bottom: 0; display: grid; grid-template-columns: auto 1fr; column-gap: 28px; align-items: end; }
+  .masthead .kicker { grid-column: 1 / -1; }
+  h1 { font-size: 38px; margin: 2px 0 0; }
+  .lede { font-size: 16px; line-height: 1.35; max-width: 62ch; }
+  .demo { margin-top: 10px; }
+  .demo-head { display: flex; align-items: baseline; gap: 14px; }
+  .demo-head p { margin: 0; }
+  .steps { margin-top: 6px; }
+  .steps li { padding-top: 6px; padding-bottom: 6px; }
+  .step-n { font-size: 32px; }
+  .controls { margin: 8px 0 4px; }
+  .more { margin: 2px 0; padding-top: 2px; }
+  .more summary { min-height: 36px; }
+  .status { margin-top: 2px; }
+  .daybar { margin-top: 6px; }
+  .daybar button { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+  .views { margin-top: 6px; }
+  .view { padding: 10px 18px 12px; }
+  .view-head { padding-bottom: 4px; margin-bottom: 6px; }
+  .auditor-panel { padding: 10px 14px 10px; }
+  .auditor-value { font-size: 48px; }
+}
+
+/* Phone fit: the auditor comes straight after the demo, so on a 390x844 phone its panel is on
+   screen right after pressing the demo button. The day picker follows the three views. */
+@media (max-width: 860px) {
+  body { display: flex; flex-direction: column; }
+  .labels { order: 0; padding-top: 6px; padding-bottom: 6px; }
+  .masthead { order: 0; padding-top: 10px; padding-bottom: 0; }
+  .kicker { display: none; }
+  h1 { font-size: 26px; margin: 0 0 2px; }
+  .lede { font-size: 15px; line-height: 1.3; }
+  .demo { order: 0; margin-top: 8px; }
+  .demo-head p { display: none; }
+  .steps { grid-template-columns: repeat(3, 1fr); margin-top: 4px; }
+  .steps li { border-top: 0; border-left: 1px solid rgba(29, 26, 22, 0.3); padding: 6px 8px; grid-template-columns: auto 1fr; column-gap: 6px; grid-template-areas: "n amt" "total total" "view view" "stamp stamp"; }
+  .steps li:first-child { border-left: 0; }
+  .step-n { font-size: 26px; }
+  .step-amt { font-size: 15px; }
+  .step-total, .step-view { font-size: 12px; }
+  .step-reveal[data-done="yes"]::after { grid-area: stamp; font-size: 10px; padding: 0 3px; letter-spacing: 0.06em; }
+  .controls { margin: 8px 0 4px; }
+  .controls button { padding: 6px 10px; }
+  .more { margin: 2px 0; padding-top: 2px; }
+  .more summary { min-height: 36px; font-size: 13px; }
+  .status { margin-top: 2px; font-size: 13px; }
+  .views { display: contents; }
+  .view { order: 2; border-left: 2px solid var(--rule); border-right: 2px solid var(--rule); margin: 0 14px; padding: 10px 12px 12px; background: #fffdf7; }
+  .view-auditor { order: 1; margin-top: 8px; border-top: 2px solid var(--rule); }
+  .view-public { border-top: 2px solid var(--rule); }
+  .view-payer { border-bottom: 2px solid var(--rule); }
+  .view-head { padding-bottom: 4px; margin-bottom: 6px; }
+  .auditor-panel { padding: 10px 12px; }
+  .auditor-value { font-size: 44px; }
+  .daybar { order: 3; margin-top: 12px; }
+  .facts { order: 4; }
+  .limits { order: 5; }
+}
+@media (max-width: 860px) {
+  .labels { font-size: 11px; gap: 6px; }
+  .label { padding: 2px 5px; }
+  .controls { flex-wrap: nowrap; }
+  .controls button { font-size: 15px; white-space: nowrap; }
+  .more summary { min-height: 32px; }
+  .auditor-panel { padding: 8px 12px; }
+  .auditor-note { margin-top: 4px; font-size: 15px; }
+}
+
+/* Ruled paper stays behind the writing: every block of text sits on its own sheet of paper,
+   so the ruled lines never run through letters. */
+body {
+  --sheet: #f6f1e6;
+  --sheet-pink: #f9eee7;
+}
+.kicker, h1, .lede, .demo-head h2, .demo-head p, .step-n, .step-amt, .step-total, .step-view,
+.more summary, .motion-note, .status, .daybar > span, .who, .view h2, .sees, .meta, .empty,
+.row-head, .row-path, .row-amount, .amount-plain, .figures dt, .figures dd, .gauge-caption,
+.facts h2, .fact-grid dt, .fact-grid dd, .source, .limits h2, .limits li,
+.field > span, .field > label {
+  background-color: var(--sheet);
+}
+.steps li[data-done="no"] { opacity: 1; }
+.steps li[data-done="no"] .step-n, .steps li[data-done="no"] .step-amt,
+.steps li[data-done="no"] .step-total, .steps li[data-done="no"] .step-view { color: #6b6358; }
+.step-reveal[data-done="yes"] .step-n, .step-reveal[data-done="yes"] .step-amt,
+.step-reveal[data-done="yes"] .step-total, .step-reveal[data-done="yes"] .step-view { background-color: var(--red-soft); }
+.views, .view { background-color: #fffdf7; }
+.views .who, .views h2, .views .sees, .views .meta, .views .empty, .views .row-head, .views .row-path,
+.views .row-amount, .views .amount-plain, .views .figures dt, .views .figures dd, .views .gauge-caption {
+  background-color: #fffdf7;
+}
+.view-auditor:has(.auditor-panel[data-state="disclosed"]) { background-color: var(--sheet-pink); }
+.view-auditor:has(.auditor-panel[data-state="disclosed"]) :is(.who, h2, .sees, .meta, .gauge-caption) {
+  background-color: var(--sheet-pink);
+}
+label.field { background-color: var(--sheet); }
