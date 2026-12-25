@@ -2,12 +2,23 @@
 import { USD, U64_MAX } from "./mock-client.js";
 import { createChainAdapter } from "./chain.js";
 import type { ChainAdapter, Reading, Write } from "./chain-adapter.js";
+import { DEPLOYMENT } from "./deployment.js";
 import { INITIAL, canWrite, describe, isBusy, sessionOf, transition, type Intent, type UiEvent, type UiState } from "./ui-state.js";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const DEMO = [4_000n * USD, 4_000n * USD, 4_000n * USD];
-const WRITE_CONTROLS = ["demo-next", "pay-send", "mint", "burn", "self-transfer"];
+const WRITE_CONTROLS = ["demo-next", "pay-send", "mint", "burn", "self-transfer", "faucet-mint"];
+const FAUCET_AMOUNT = 20_000n * USD;
+const ZERO = "0x0000000000000000000000000000000000000000";
+const LIVE_TITLE = "Cordon | Confidential Payments on BSC Testnet";
+const LIVE_DESCRIPTION =
+  "Send encrypted test-dollar payments on BNB Smart Chain testnet with Zama FHE and verify auditor-only totals without exposing individual amounts.";
+const WAIT_ENCRYPTING = "Encrypting on Zama testnet (about 10 seconds)...";
+const WAIT_CONFIRMING = "Waiting for BSC testnet confirmation (usually 12 to 24 seconds)...";
+
+/** Not on the adapter's types yet. An adapter that knows a transaction hash may add it. */
+type Linked = { txHash?: string };
 
 let adapter: ChainAdapter;
 let state: UiState = INITIAL;
@@ -19,9 +30,42 @@ const demoWrites = new WeakSet<Write>();
 let sender: string | undefined;
 let viewedDay: number | undefined;
 let walletChanged = false;
+/** The connected wallet's own balance as last read. It stays known while another sender is on screen. */
+let funds: { account: string; balance: bigint } | null = null;
 
-const short = (a: string) => (a === "0x0000000000000000000000000000000000000000" ? "none" : a.slice(0, 6) + "..." + a.slice(-4));
-const nameOf = (a: string) => [...(reading?.senders ?? []), reading?.payee].find((x) => x?.address === a)?.name ?? short(a);
+const short = (a: string) => (a === ZERO ? "none" : a.slice(0, 6) + "..." + a.slice(-4));
+// The zero address is where mints come from, even when the adapter also lists it as "no sender yet".
+const nameOf = (a: string) => (a === ZERO ? undefined : [...(reading?.senders ?? []), reading?.payee].find((x) => x?.address === a)?.name) ?? short(a);
+const hasSender = (a: string) => a !== "" && a !== ZERO;
+const senderName = (a: string) => (hasSender(a) ? nameOf(a) : "No sender yet");
+
+function ownAccount(): string | undefined {
+  const session = sessionOf(state);
+  return session?.role === "wallet" ? session.account.toLowerCase() : undefined;
+}
+
+/** Who a write from this page comes from. Live, that is only ever the connected wallet. */
+const actor = () => (adapter.mode === "live" ? (ownAccount() ?? reading!.sender) : reading!.sender);
+
+function needsFunds(): boolean {
+  if (adapter.mode !== "live" || !funds || funds.account !== ownAccount()) return false;
+  return funds.balance < DEMO.slice(demoResults.length).reduce((sum, amount) => sum + amount, 0n);
+}
+
+function scanLink(kind: "address" | "tx", value: string): HTMLAnchorElement {
+  const a = document.createElement("a");
+  a.className = "scan";
+  a.href = "https://testnet.bscscan.com/" + kind + "/" + value;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.textContent = short(value);
+  return a;
+}
+
+function capNote(id: string, hidden: number, noun: string) {
+  $(id).hidden = hidden === 0;
+  $(id).textContent = hidden.toLocaleString("en-US") + " older " + noun + (hidden === 1 ? " is" : "s are") + " not shown";
+}
 
 export function formatUsd(units: bigint): string {
   const whole = units / USD;
@@ -48,7 +92,7 @@ function el(tag: string, cls?: string, text?: string): HTMLElement {
   return e;
 }
 
-function renderExplorer({ ledger }: Reading) {
+function renderExplorer({ ledger, notShown }: Reading) {
   const list = $("explorer-list");
   list.replaceChildren();
   $("explorer-empty").hidden = ledger.length > 0;
@@ -70,14 +114,17 @@ function renderExplorer({ ledger }: Reading) {
     }
     const tag = el("span", "tag " + (r.counted ? "tag-counted" : "tag-uncounted"), r.counted ? "Counted" : "Not counted");
     li.append(head, path, amount, tag);
+    const { txHash } = r as typeof r & Linked;
+    if (txHash) head.append(scanLink("tx", txHash));
     list.append(li);
   }
   const counted = ledger.filter((r) => r.counted).length;
   $("explorer-count").textContent = counted + (counted === 1 ? " counted payment" : " counted payments");
+  capNote("explorer-cap", notShown.actions, "movement");
 }
 
-function renderPayer({ sender, payer, dailyLimit }: Reading) {
-  $("payer-name").textContent = nameOf(sender);
+function renderPayer({ sender, payer, dailyLimit, notShown }: Reading) {
+  $("payer-name").textContent = senderName(sender);
   $("payer-balance").textContent = payer ? formatUsd(payer.balance) : "sealed";
   $("payer-total").textContent = payer ? formatUsd(payer.total) : "sealed";
   $("payer-total-note").textContent = !payer
@@ -102,21 +149,25 @@ function renderPayer({ sender, payer, dailyLimit }: Reading) {
     else note = "not counted";
     if (a.moved !== a.amount) note += ", nothing moved (not enough balance)";
     amount.append(el("span", "amount-note", note));
+    const { txHash } = a as typeof a & Linked;
+    if (txHash) head.append(scanLink("tx", txHash));
     li.append(head, amount);
     list.append(li);
   }
   drawGauge("payer-gauge", payer?.total ?? 0n, payer !== null);
+  capNote("payer-cap", payer ? notShown.actions : 0, "movement");
 }
 
-function renderAuditor({ sender, day, ledger, auditorView: view }: Reading) {
+function renderAuditor({ sender, day, ledger, auditorView: view, notShown }: Reading) {
   const disclosed = view !== null && view > 0n;
   const counted = ledger.filter((a) => a.counted && a.from === sender && a.day === day).length;
   $("auditor-panel").dataset.state = disclosed ? "disclosed" : "sealed";
-  $("auditor-sender").textContent = nameOf(sender);
+  $("auditor-whose").textContent = !hasSender(sender) ? "a sender's" : nameOf(sender) === "You" ? "your" : nameOf(sender) + "'s";
   $("auditor-value").textContent = view === null ? "?" : formatUsd(view);
   $("auditor-stamp").textContent = disclosed ? "Disclosed" : "Sealed";
-  $("auditor-note").textContent =
-    view === null
+  $("auditor-note").textContent = !hasSender(sender)
+    ? "No sender yet"
+    : view === null
       ? "Only the auditor can decrypt this view."
       : disclosed
         ? "The daily total passed the limit, so the auditor can read it."
@@ -124,6 +175,7 @@ function renderAuditor({ sender, day, ledger, auditorView: view }: Reading) {
           ? "No counted payment from this sender on this day. The view reads 0."
           : "The daily total is at or under the limit, so the view reads 0.";
   $("auditor-count").textContent = String(counted);
+  capNote("auditor-cap", notShown.senderDays, "sender-day");
   drawGauge("auditor-gauge", view ?? 0n, disclosed);
 }
 
@@ -159,15 +211,19 @@ function renderDay({ day, today, firstDay }: Reading) {
   $<HTMLButtonElement>("day-next").disabled = day >= today;
 }
 
-function renderSenders({ senders }: Reading) {
+function renderSenders({ senders, sender, payee }: Reading) {
   const select = $<HTMLSelectElement>("sender-select");
-  const wanted = senders.map((a) => a.address).join();
-  if ([...select.options].map((o) => o.value).join() !== wanted) {
-    select.replaceChildren(
-      ...senders.map((a) => new Option(adapter.mode === "stand-in" ? a.name + " (mock)" : a.name, a.address)),
-    );
+  const options = senders.map((a) => ({ address: a.address, name: adapter.mode === "stand-in" ? a.name + " (mock)" : a.name }));
+  if (hasSender(sender) && !senders.some((a) => a.address === sender)) options.push({ address: sender, name: short(sender) });
+  if ([...select.options].map((o) => o.value).join() !== options.map((o) => o.address).join()) {
+    select.replaceChildren(...options.map((o) => new Option(o.name, o.address)));
   }
-  $("demo-who").textContent = senders[0].name + " pays " + reading!.payee.name;
+  $("demo-who").textContent =
+    adapter.mode === "stand-in"
+      ? (senders[0]?.name ?? "A sender") + " pays " + payee.name + " three times. Watch the auditor column."
+      : ownAccount()
+        ? "You pay " + payee.name + " three times. Watch the auditor column."
+        : "Connect a wallet to pay " + payee.name + " three times. Watching needs no wallet: the auditor panel reads with a public demo key.";
 }
 
 function render() {
@@ -193,8 +249,10 @@ function renderState() {
   action.dataset.action = notice.action ?? "";
   action.textContent = notice.actionLabel ?? "";
   const writable = canWrite(state, adapter.mode);
+  $("faucet").hidden = !needsFunds();
+  renderWait();
   for (const id of WRITE_CONTROLS) {
-    const off = !writable || (id === "demo-next" && demoResults.length >= DEMO.length);
+    const off = !writable || (id === "demo-next" && (demoResults.length >= DEMO.length || needsFunds()));
     if (off) $(id).setAttribute("aria-disabled", "true");
     else $(id).removeAttribute("aria-disabled");
   }
@@ -202,6 +260,19 @@ function renderState() {
     if (isBusy(state)) $(id).setAttribute("aria-disabled", "true");
     else $(id).removeAttribute("aria-disabled");
   }
+}
+
+function renderWait() {
+  const note = $("wait-note");
+  let text = "";
+  if (adapter.mode === "live" && isBusy(state) && state.intent.op === "write") {
+    if (state.kind === "encrypting") text = WAIT_ENCRYPTING;
+    else if (state.kind === "sending" || state.kind === "confirming" || state.kind === "decrypting") text = WAIT_CONFIRMING;
+    const row = $(state.intent.write.kind === "mint" && !$("faucet").hidden ? "faucet" : "controls");
+    if (note.parentElement !== row) row.append(note);
+  }
+  note.hidden = text === "";
+  note.textContent = text;
 }
 
 function announce(text: string) {
@@ -223,8 +294,14 @@ function dispatch(event: UiEvent) {
 
 async function load() {
   reading = await adapter.read(sessionOf(state), sender, viewedDay);
+  const own = ownAccount();
+  if (adapter.mode === "live" && own && reading.payer && reading.sender === own) {
+    // The demo steps belong to the account that paid them.
+    if (funds && funds.account !== own) demoResults = [];
+    funds = { account: own, balance: reading.payer.balance };
+  }
   const last = demoResults.at(-1);
-  if (last?.pending && reading.sender === reading.senders[0].address && reading.day === reading.today) {
+  if (last?.pending && reading.sender === reading.senders[0]?.address && reading.day === reading.today) {
     demoResults[demoResults.length - 1] = { total: reading.payer?.total ?? null, view: reading.auditorView, pending: false };
   }
 }
@@ -247,18 +324,22 @@ async function run(intent: Intent, message?: () => string) {
   try {
     if (intent.op === "connect") {
       if (intent.switchFirst) await adapter.switchNetwork();
-      dispatch({ type: "connected", connection: await adapter.connect(intent.role) });
+      const connection = await adapter.connect(intent.role);
+      // Live, a new session starts on its own default sender, so a wallet sees its own balance.
+      if (adapter.mode === "live" && intent.role === "wallet") sender = undefined;
+      dispatch({ type: "connected", connection });
       // The session changed, so what may be read changed with it.
       if (state.kind === "ready") await run({ op: "read" }, () => describe(state, adapter.mode).title + ".");
       else await load();
     } else if (intent.op === "write") {
-      const { moved } = await adapter.write(intent.write, (step) => dispatch({ type: "step", step }));
+      const { moved, txHash } = (await adapter.write(intent.write, (step) => dispatch({ type: "step", step }))) as { moved: bigint | null } & Linked;
       if (demoWrites.has(intent.write)) demoResults.push({ total: null, view: null, pending: true });
       viewedDay = undefined;
       dispatch({ type: "read" });
       await load();
       dispatch({ type: "done" });
       announce(writtenMessage(intent.write, moved));
+      if (txHash) $("live-status").append(" Transaction ", scanLink("tx", txHash));
     } else {
       await load();
       dispatch({ type: "done" });
@@ -297,6 +378,7 @@ function send(write: Write, demo = false) {
     return;
   }
   if (demo) demoWrites.add(write);
+  sender = write.kind === "mint" ? write.to : write.from;
   void run({ op: "write", write });
 }
 
@@ -317,6 +399,22 @@ function renderMode() {
     : "Local mock client, nothing deployed, no real funds";
   $("limit-chain").textContent = live ? "Mock token only, testnet only." : "Mock token only, testnet only. Nothing is deployed.";
   $("next-day-field").hidden = !adapter.advanceDay;
+  $("reset").hidden = !adapter.reset;
+  if (!live) return;
+  document.title = LIVE_TITLE;
+  for (const [selector, content] of [
+    ['meta[property="og:title"]', LIVE_TITLE],
+    ['meta[name="twitter:title"]', LIVE_TITLE],
+    ['meta[name="description"]', LIVE_DESCRIPTION],
+    ['meta[property="og:description"]', LIVE_DESCRIPTION],
+    ['meta[name="twitter:description"]', LIVE_DESCRIPTION],
+  ]) {
+    document.querySelector(selector!)!.setAttribute("content", content!);
+  }
+  if (DEPLOYMENT.token) {
+    $("token-link").hidden = false;
+    $("token-link").append("Token ", scanLink("address", DEPLOYMENT.token));
+  }
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
@@ -343,26 +441,41 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("demo-next").addEventListener("click", () => {
     const amount = DEMO[demoResults.length];
     if (amount === undefined || !reading) return;
-    const from = reading.senders[0].address;
-    if (!isBusy(state)) sender = from;
+    if (needsFunds()) return announce("Get test dollars first: the balance is below the remaining demo payments.");
+    const from = adapter.mode === "live" ? actor() : reading.senders[0]!.address;
     send({ kind: "pay", from, to: reading.payee.address, amount }, true);
+  });
+  $("faucet-mint").addEventListener("click", () => {
+    const own = ownAccount();
+    if (own) send({ kind: "mint", to: own, amount: FAUCET_AMOUNT });
+  });
+  $("inspect-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (isBusy(state)) return;
+    const typed = $<HTMLInputElement>("inspect-address").value.trim();
+    const valid = /^0x[0-9a-fA-F]{40}$/.test(typed) && typed !== ZERO;
+    $("inspect-error").hidden = valid;
+    $("inspect-address").setAttribute("aria-invalid", String(!valid));
+    if (!valid) return;
+    sender = typed.toLowerCase();
+    void run({ op: "read" }, () => "Showing " + nameOf(reading!.sender) + ".");
   });
 
   $("pay-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const amount = parseAmount($<HTMLInputElement>("pay-amount"));
     if (amount === null) return announce("Enter an amount above 0, with at most 6 decimals, up to " + formatUsd(U64_MAX) + ".");
-    if (reading) send({ kind: "pay", from: reading.sender, to: reading.payee.address, amount });
+    if (reading) send({ kind: "pay", from: actor(), to: reading.payee.address, amount });
   });
 
   $("self-transfer").addEventListener("click", () => {
-    if (reading) send({ kind: "pay", from: reading.sender, to: reading.sender, amount: 1_000n * USD });
+    if (reading) send({ kind: "pay", from: actor(), to: actor(), amount: 1_000n * USD });
   });
   $("mint").addEventListener("click", () => {
-    if (reading) send({ kind: "mint", to: reading.sender, amount: 1_000n * USD });
+    if (reading) send({ kind: "mint", to: actor(), amount: 1_000n * USD });
   });
   $("burn").addEventListener("click", () => {
-    if (reading) send({ kind: "burn", from: reading.sender, amount: 1_000n * USD });
+    if (reading) send({ kind: "burn", from: actor(), amount: 1_000n * USD });
   });
   $("next-day").addEventListener("click", () => {
     if (isBusy(state)) return;
@@ -394,7 +507,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("day-prev").addEventListener("click", () => moveDay(-1));
   $("day-next").addEventListener("click", () => moveDay(1));
 
-  await run({ op: "read" }, () => "No payments yet.");
+  await run({ op: "read" }, () => (reading!.ledger.length > 0 ? "Showing the public history." : "No payments yet."));
   document.body.dataset.ready = "yes";
 });
 

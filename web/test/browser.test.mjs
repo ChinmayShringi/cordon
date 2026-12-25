@@ -615,17 +615,19 @@ const ledgerRows = () => evaluate("document.querySelectorAll('#explorer-list .ro
 /** A test double for a browser wallet. It holds no key and can only answer the four calls below. */
 async function withWallet({ chainId = "0x61", rejectFirst = false } = {}, body) {
   const source = `(() => {
+    let account = "0x1234000000000000000000000000000000005678";
     let chain = ${JSON.stringify(chainId)}, reject = ${rejectFirst};
     const listeners = {};
     window.walletCalls = [];
     window.ethereum = {
       on: (event, listener) => (listeners[event] = listener),
       setChain: (next) => { chain = next; listeners.chainChanged?.(); },
+      setAccount: (next) => { account = next; listeners.accountsChanged?.(); },
       async request({ method, params }) {
         window.walletCalls.push(method);
         if (method === "eth_requestAccounts") {
           if (reject) { reject = false; throw Object.assign(new Error("rejected"), { code: 4001 }); }
-          return ["0x1234000000000000000000000000000000005678"];
+          return [account];
         }
         if (method === "eth_chainId") return chain;
         if (method === "wallet_switchEthereumChain") { window.ethereum.setChain(params[0].chainId); return null; }
@@ -788,43 +790,268 @@ test("the default pace is visible, and the demo still completes", async () => {
   assert.equal(await ledgerRows(), 1);
 });
 
-test("a live adapter swaps in at chain.js with no page changes", async () => {
-  // Test double: the stand-in wearing mode "live". It proves the boundary, not a chain.
-  const liveDouble = `
-    import { createStandInAdapter } from "./stand-in.js";
-    export function createChainAdapter() {
-      const { advanceDay, reset, ...adapter } = createStandInAdapter({ wallet: () => window.ethereum });
-      return { ...adapter, mode: "live" };
-    }`;
-  onPaused = ({ requestId }) =>
+const TOKEN = "0x" + "ab".repeat(20);
+
+/** Serves a page whose adapter has mode "live" and whose deployment has a token. Nothing touches a chain. */
+async function withLive(body) {
+  const modules = {
+    "chain.js": 'export { createChainAdapter } from "./test/fake-live.js";',
+    "deployment.js": `export const DEPLOYMENT = { token: "${TOKEN}", payee: { name: "Demo payee", address: "0x${"c4".repeat(20)}" } };`,
+  };
+  onPaused = ({ requestId, request }) =>
     void send("Fetch.fulfillRequest", {
       requestId,
       responseCode: 200,
       responseHeaders: [{ name: "Content-Type", value: "text/javascript" }],
-      body: Buffer.from(liveDouble).toString("base64"),
+      body: Buffer.from(modules[new URL(request.url).pathname.slice(1)]).toString("base64"),
     });
   await send("Network.enable");
   await send("Network.setCacheDisabled", { cacheDisabled: true });
-  await send("Fetch.enable", { patterns: [{ urlPattern: "*/chain.js" }] });
+  await send("Fetch.enable", { patterns: Object.keys(modules).map((file) => ({ urlPattern: "*/" + file })) });
   try {
-    await withWallet({}, async () => {
+    await body();
+  } finally {
+    await send("Fetch.disable");
+    await send("Network.setCacheDisabled", { cacheDisabled: false });
+    onPaused = undefined;
+  }
+}
+
+test("a live adapter swaps in at chain.js with no page changes", async () => {
+  await withLive(() =>
+    withWallet({}, async () => {
       await open({ width: 1280 });
       assert.equal(await textOf("mode-badge"), "Live on BSC testnet (chain 97)");
       const t = await text();
       assert.equal(/Local stand-in|Local mock client|Nothing is deployed/.test(t), false);
       assert.equal(await evaluate("document.getElementById('next-day-field').hidden"), true);
+      assert.equal(await shown("reset"), false);
       assert.equal(await blocked("demo-next"), true);
       await click("demo-next");
       assert.match(await status(), /Connect a wallet on BSC testnet/);
       assert.equal(await ledgerRows(), 0);
       await click("connect-wallet");
       await inState("ready");
-      await demoPayments(1);
-      assert.equal(await ledgerRows(), 1);
-    });
-  } finally {
-    await send("Fetch.disable");
-    await send("Network.setCacheDisabled", { cacheDisabled: false });
-    onPaused = undefined;
-  }
+    }),
+  );
 });
+
+// First visit on the live chain. LIVE_SHOTS=<dir> also saves a viewport screenshot of each state.
+const liveShotsDir = process.env.LIVE_SHOTS;
+const ME = "0x1234000000000000000000000000000000005678";
+const BOB = "0xb0b0000000000000000000000000000000000b0b";
+const shown = (id) => evaluate(`document.getElementById('${id}').checkVisibility()`);
+const css = (selector, property) => evaluate(`getComputedStyle(document.querySelector('${selector}')).${property}`);
+const inspect = async (address) => {
+  await evaluate(`(() => { const i = document.getElementById('inspect-address'); i.value = '${address}'; i.focus(); })()`);
+  await enter();
+};
+const noOverflow = async () => {
+  const size = await evaluate(`(() => {
+    const client = document.documentElement.clientWidth;
+    const tooWide = [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > client + 0.5).map((e) => e.tagName + "#" + e.id);
+    return { scroll: document.documentElement.scrollWidth, client, tooWide };
+  })()`);
+  assert.ok(size.scroll <= size.client && size.tooWide.length === 0, JSON.stringify(size));
+};
+const connectLive = async () => {
+  await click("connect-wallet");
+  await inState("ready");
+};
+const funded = () => waitFor(async () => !(await shown("faucet")), "the faucet strip to collapse");
+
+test("stand-in: no faucet strip, wait line, token link or cap note, and any address can be inspected", async () => {
+  await open({ width: 1280, height: 800 });
+  await demoPayments(3);
+  for (const id of ["faucet", "wait-note", "token-link", "explorer-cap", "payer-cap", "auditor-cap", "inspect-error"]) assert.equal(await shown(id), false, id);
+  await inspect(BOB);
+  await waitFor(async () => (await textOf("payer-name")) === "Bob", "Bob");
+  assert.equal(await auditor(), "0");
+  await inspect("0x" + "D".repeat(40));
+  await waitFor(async () => (await textOf("auditor-whose")) === "0xdddd...dddd's", "the typed address");
+  assert.equal(await evaluate("document.getElementById('sender-select').value"), "0x" + "d".repeat(40));
+  await noOverflow();
+});
+
+for (const { name, width, height } of [
+  { name: "desktop-1280x800", width: 1280, height: 800 },
+  { name: "phone-390x844", width: 390, height: 844 },
+]) {
+  const view = { width, height };
+  const liveShot = async (label, top) => {
+    await noOverflow();
+    if (!liveShotsDir) return;
+    mkdirSync(liveShotsDir, { recursive: true });
+    await evaluate(top ? `window.scrollTo(0, document.querySelector('${top}').getBoundingClientRect().top + scrollY - 8)` : "window.scrollTo(0, 0)");
+    const r = await send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(liveShotsDir, `${name}-${label}.png`), Buffer.from(r.data, "base64"));
+  };
+
+  test(`${name} live: step 0 gets test dollars, then the three payments unlock`, async () => {
+    await withLive(() =>
+      withWallet({}, async () => {
+        await open(view);
+        assert.equal(await shown("faucet"), false, "no strip before a wallet connects");
+        await connectLive();
+        assert.equal(await textOf("faucet-mint"), "Get 20,000 test dollars (free)");
+        assert.equal(await textOf("auditor-whose"), "your");
+        assert.match(await textOf("faucet"), /Need gas\? Get free test BNB from the BNB Chain testnet faucet\./);
+        assert.equal(await css("#faucet", "backgroundColor"), "rgb(248, 250, 252)");
+        assert.equal(await css("#faucet", "borderTopColor"), "rgb(212, 212, 216)");
+        assert.equal(await css("#faucet-mint", "backgroundColor"), "rgb(24, 24, 27)");
+        assert.equal(await css("#faucet p", "color"), "rgb(82, 82, 91)");
+        assert.ok((await rect("#faucet")).bottom <= (await rect("#demo-next")).top, "strip sits above the payment controls");
+        assert.equal(await blocked("demo-next"), true);
+        await click("demo-next");
+        assert.match(await status(), /^Get test dollars first/);
+        assert.deepEqual(await evaluate("window.liveWrites"), []);
+        await liveShot("step-0-faucet");
+        await click("faucet-mint");
+        await funded();
+        await inState("ready");
+        assert.deepEqual(await evaluate("window.liveWrites"), [{ kind: "mint", to: ME, amount: "20000000000" }]);
+        assert.equal(await blocked("demo-next"), false);
+        await demoPayments(3);
+        assert.equal(await textOf("payer-balance"), "8,000");
+        assert.equal(await auditor(), "12,000");
+        assert.equal(await shown("faucet"), false);
+      }),
+    );
+  });
+
+  test(`${name} live: the strip appears only when the balance cannot cover the remaining payments`, async () => {
+    await withLive(() =>
+      withWallet({}, async () => {
+        await open({ ...view, query: "balance=11999" });
+        await connectLive();
+        assert.equal(await shown("faucet"), true);
+        await open({ ...view, query: "balance=12000" });
+        await connectLive();
+        assert.equal(await shown("faucet"), false);
+        await demoPayments(1);
+        assert.equal(await shown("faucet"), false, "8,000 left covers two more payments");
+        // Looking at someone else does not forget the wallet's own balance, and writes stay the wallet's.
+        await inspect(BOB);
+        await inState("ready");
+        assert.equal(await shown("faucet"), false);
+        await evaluate("document.querySelector('details').open = true");
+        await click("burn");
+        await waitFor(() => shown("faucet"), "the strip after burning below the remaining payments");
+        assert.equal((await evaluate("window.liveWrites.at(-1)")).from, ME);
+        // Another account starts its own three steps.
+        await evaluate("window.ethereum.setAccount('0x9999000000000000000000000000000000009999')");
+        await waitFor(async () => (await textOf("demo-next")).includes("1 of 3"), "fresh demo steps");
+      }),
+    );
+  });
+
+  test(`${name} live: one calm line while encrypting and while waiting for confirmation`, async () => {
+    await withLive(() =>
+      withWallet({}, async () => {
+        await open({ ...view, reducedMotion: true, query: "balance=20000&pace=900" });
+        await connectLive();
+        assert.equal(await shown("wait-note"), false);
+        await click("demo-next");
+        await inState("encrypting");
+        assert.equal(await textOf("wait-note"), "Encrypting on Zama testnet (about 10 seconds)...");
+        assert.equal(await css("#wait-note", "color"), "rgb(82, 82, 91)");
+        assert.equal(await css("#wait-note", "animationName"), "none");
+        assert.equal(await evaluate("document.getElementById('wait-note').parentElement.id"), "controls");
+        await inState("confirming");
+        assert.equal(await textOf("wait-note"), "Waiting for BSC testnet confirmation (usually 12 to 24 seconds)...");
+        await liveShot("honest-waiting");
+        await inState("ready");
+        assert.equal(await shown("wait-note"), false);
+      }),
+    );
+  });
+
+  test(`${name} live: without a wallet the auditor panel stays legible and says there is no sender yet`, async () => {
+    await withLive(async () => {
+      for (const query of ["pace=0", "senders=empty"]) {
+        await open({ ...view, query });
+        assert.equal(await textOf("auditor-note"), "No sender yet");
+        assert.equal(await css("#auditor-note", "color"), "rgb(82, 82, 91)");
+        assert.equal(await auditor(), "0");
+        assert.equal(await textOf("payer-total"), "sealed");
+        assert.equal(await textOf("payer-name"), "No sender yet");
+        assert.match(await textOf("demo-who"), /^Connect a wallet to pay Demo payee three times\. Watching needs no wallet/);
+        assert.equal(await shown("demo-who"), true);
+        assert.equal(await shown("faucet"), false);
+      }
+      await open({ ...view, query: "pace=0" });
+      await liveShot("no-wallet", width < 700 ? ".demo" : undefined);
+      await open({ ...view, query: "history" });
+      assert.equal(await auditor(), "12,000", "the public demo key shows a value with no wallet");
+      assert.equal(await textOf("payer-total"), "sealed");
+    });
+  });
+
+  test(`${name} live: caps are noted under the lists, and a typed address is read for the viewed day`, async () => {
+    await withLive(async () => {
+      await open({ ...view, query: "notShown=1,1" });
+      assert.equal(await textOf("explorer-cap"), "1 older movement is not shown");
+      assert.equal(await textOf("auditor-cap"), "1 older sender-day is not shown");
+      // A mint comes from the zero address, which is not "no sender yet".
+      await open({ ...view, query: "history&notShown=3,2" });
+      assert.match(await evaluate("document.querySelector('#explorer-list .row[data-kind=mint] .row-path').textContent"), /^none/);
+      assert.equal(await textOf("explorer-cap"), "3 older movements are not shown");
+      assert.equal(await textOf("auditor-cap"), "2 older sender-days are not shown");
+      assert.equal(await shown("payer-cap"), false, "no payer list without a payer");
+      assert.equal(await css("#explorer-cap", "color"), "rgb(82, 82, 91)");
+
+      assert.equal(await css("#inspect-address", "borderTopColor"), "rgb(100, 116, 139)");
+      assert.match(await css("#inspect-address", "fontFamily"), /^"JetBrains Mono"/);
+      assert.equal(await evaluate("document.fonts.load('13px \"JetBrains Mono\"').then((f) => f.length)"), 1);
+      assert.equal(await evaluate("document.getElementById('inspect-address').placeholder"), "0x... sender address");
+      const reads = await evaluate("window.liveReads.length");
+      await inspect("0x123");
+      assert.equal(await shown("inspect-error"), true);
+      assert.equal(await evaluate("window.liveReads.length"), reads);
+      const typed = "0x" + "e".repeat(40);
+      await inspect(typed);
+      await waitFor(async () => (await textOf("auditor-whose")) === "0xeeee...eeee's", "the typed address");
+      assert.equal(await shown("inspect-error"), false);
+      const last = await evaluate("window.liveReads.at(-1)");
+      assert.equal(last.sender, typed);
+      assert.equal(last.day, await evaluate("Date.parse(document.getElementById('day-label').textContent.slice(0, 10)) / 86400000"));
+      assert.equal(await auditor(), "0");
+      await inspect(BOB);
+      await waitFor(async () => (await auditor()) === "12,000", "Bob's total");
+      assert.ok(await evaluate("(() => { const i = document.getElementById('inspect-address'); i.value = ''; const fits = i.scrollWidth <= i.clientWidth; i.value = '0xb0b0000000000000000000000000000000000b0b'; return fits; })()"));
+      await settle();
+      await liveShot("not-shown-and-custom-sender", width < 700 ? ".view-auditor" : ".daybar");
+    });
+  });
+
+  test(`${name} live: metadata, token link, and transaction links only when there is a hash`, async () => {
+    await withLive(() =>
+      withWallet({}, async () => {
+        await open({ ...view, query: "balance=20000&tx&notShown=2,0" });
+        const meta = await evaluate(`[document.title, ...['og:title', 'twitter:title', 'description', 'og:description', 'twitter:description']
+          .map((n) => document.querySelector('meta[property="' + n + '"], meta[name="' + n + '"]').content)]`);
+        const title = "Cordon | Confidential Payments on BSC Testnet";
+        const description = "Send encrypted test-dollar payments on BNB Smart Chain testnet with Zama FHE and verify auditor-only totals without exposing individual amounts.";
+        assert.deepEqual(meta, [title, title, title, description, description, description]);
+        assert.equal(await evaluate("document.querySelectorAll('link[rel=canonical], script[type=\"application/ld+json\"]').length"), 0);
+        const link = (selector) => evaluate(`(() => { const a = document.querySelector('${selector}'); return a && [a.textContent, a.href, a.target, a.rel]; })()`);
+        assert.deepEqual(await link("#token-link a"), ["0xabab...abab", "https://testnet.bscscan.com/address/" + TOKEN, "_blank", "noopener noreferrer"]);
+        assert.equal(await css("#token-link a", "color"), "rgb(15, 118, 110)");
+        await connectLive();
+        await demoPayments(1);
+        const hash = "0x" + "2".padStart(64, "f");
+        const expected = ["0xffff...fff2", "https://testnet.bscscan.com/tx/" + hash, "_blank", "noopener noreferrer"];
+        assert.deepEqual(await link("#explorer-list a"), expected);
+        assert.deepEqual(await link("#payer-list a"), expected);
+        assert.deepEqual(await link("#live-status a"), expected);
+        assert.equal(await textOf("payer-cap"), "2 older movements are not shown");
+        await noOverflow();
+
+        await open({ ...view, query: "balance=20000" });
+        await connectLive();
+        await demoPayments(1);
+        assert.equal(await evaluate("document.querySelectorAll('#views a, #live-status a').length"), 0);
+      }),
+    );
+  });
+}

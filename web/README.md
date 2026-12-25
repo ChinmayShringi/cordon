@@ -34,6 +34,7 @@ npm run build
 cd web
 npm test                                   # unit tests and headless Chrome checks
 npm run screenshots                        # the same, and writes screenshots/
+LIVE_SHOTS=<dir> npm test                  # also saves the live first-visit states, from test/fake-live.js
 ```
 
 The browser checks look for Chrome in `CHROME`, then the macOS app path, then `google-chrome`. They drive it through the DevTools protocol
@@ -48,6 +49,14 @@ key exists or is used.
 
 **Connect wallet.** A separate path through the browser wallet. It accepts chain 97 only and offers to
 switch from any other chain. It never asks for a signature in the stand-in.
+
+**First visit, live mode only.** A wallet whose balance cannot cover the remaining demo payments gets a
+button that mints 20,000 test dollars, with a link to a test BNB faucet. A line says what the wait is while
+encrypting and while waiting for the chain. The token and, when the adapter returns a `txHash`, each
+transaction link to BscScan testnet.
+
+**Both modes.** Any sender address can be typed into the auditor panel. When a reading leaves older history
+out (`notShown`), a note under the list says how much.
 
 **States.** `src/ui-state.ts` holds one value: no wallet, wrong network, connecting, ready, encrypting,
 signing, sending, confirming, decrypting or failed. A second click while busy does nothing. A failure
@@ -72,7 +81,8 @@ To go live after the deployment (see `../contracts/README.md`):
 
 1. Put the token address into `src/deployment.ts`.
 2. Run `npm run build` and `npm run build:live`. The second one writes `live/` (5.8 MB, not in git).
-3. Edit the page title and share tags in `index.html`, which still say "testnet mock".
+3. The page sets the live title and share tags itself. Link preview crawlers do not run scripts, so before
+   hosting, also copy the live values from `src/app.ts` into the tags in `index.html`.
 
 `?stand-in` still opens the rehearsal page. `npm run check:live` checks the types.
 
@@ -139,5 +149,7 @@ test checks that the page matches that file. The mock client does not measure co
 - `test/adapter.test.mjs`: unit tests for the state machine, wallet and stand-in adapter.
 - `test/client.test.mjs`: unit tests for the client rules.
 - `test/browser.test.mjs`: headless Chrome checks at 390px and 1280px, keyboard only, reduced motion.
+- `test/fake-live.js`: a live-mode test double over the mock client.
+- `fonts/`: JetBrains Mono for the address input, under the SIL Open Font License (`fonts/OFL.txt`).
 - `screenshots/`: phone and desktop captures of the default, third payment, keyboard focus and
   reduced motion states.

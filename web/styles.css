@@ -1,4 +1,9 @@
 /* Minimalist ledger: a quiet institutional ledger. Flat surfaces, hairline borders, sans UI, monospace figures. */
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/JetBrainsMono-Regular.woff2") format("woff2");
+  font-display: swap;
+}
 :root {
   --canvas: #fafafa;
   --surface: #ffffff;
@@ -258,7 +263,6 @@ button[hidden] { display: none; }
 .auditor-value { margin: 2px 0; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 52px; line-height: 1; font-weight: 600; letter-spacing: -0.02em; }
 .auditor-note { margin: 6px 0 0; font-size: 14px; color: var(--ink-2); }
 .stamp {
-  position: absolute; right: 12px; top: 12px;
   font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
   border: 1px solid var(--ink-3); border-radius: 999px; padding: 1px 8px;
   background: var(--surface); color: var(--ink-2);
@@ -395,6 +399,36 @@ code { font-family: var(--mono); font-size: 0.9em; }
   .more summary { min-height: 32px; }
   .auditor-panel { padding: 8px 12px; }
   .auditor-note { margin-top: 4px; font-size: 14px; }
+}
+
+/* First visit on the live chain: test dollars, honest waiting, address lookup, explorer links, history caps. */
+.faucet {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  margin-top: 8px; padding: 8px 10px; background: #f8fafc; border: 1px solid #d4d4d8; border-radius: var(--radius);
+}
+.faucet[hidden], .wait[hidden] { display: none; }
+.faucet button:not([aria-disabled="true"]) { background: #18181b; color: #ffffff; border-color: #18181b; font-weight: 600; }
+.faucet p, .wait, .cap { margin: 0; font-size: 13px; color: #52525b; }
+.wait { align-self: center; }
+.controls:has(.wait:not([hidden])) { flex-wrap: wrap; }
+.controls .wait { flex-basis: 100%; }
+.cap { margin-top: 6px; }
+/* The lookup shares the stamp's row, so the panel and the reveal still fit one screen. */
+.panel-top { display: flex; align-items: center; gap: 8px; }
+.inspect { display: flex; flex: 1; min-width: 0; gap: 6px; }
+.inspect input {
+  flex: 1; width: 0; min-width: 0; min-height: 32px; padding: 2px 8px; border: 1px solid #64748b;
+  font-family: "JetBrains Mono", var(--mono); font-size: 13px;
+}
+.inspect button { min-height: 32px; padding: 2px 10px; font-size: 14px; }
+.inspect-error { margin: 4px 0 0; font-size: 13px; color: #52525b; }
+.scan { color: #0f766e; font-family: var(--mono); font-size: 12px; letter-spacing: 0; text-decoration: none; }
+.scan:hover { text-decoration: underline; }
+.faucet .scan { font-family: inherit; font-size: inherit; }
+body[data-mode="live"] .demo-head p { display: block; font-size: 14px; }
+@media (max-width: 860px) {
+  .panel-top, .inspect { gap: 4px; }
+  .inspect input { font-size: 12px; padding: 2px 6px; }
 }
 
 /* Every block of text sits on an opaque surface, so nothing depends on what is painted behind it. */
