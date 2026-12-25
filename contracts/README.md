@@ -34,7 +34,7 @@ the tests pass with 0.14.9.
 
 ## Deploy to BSC testnet
 
-Use a new wallet that holds nothing but free test BNB. Deploying takes about 2.2 million gas.
+Use a new wallet that holds nothing but free test BNB. Deploying takes about 2.3 million gas, and a payment about 1.6 million.
 
 ```bash
 npx hardhat keystore set BSC_TESTNET_PRIVATE_KEY   # asks for the key, keeps it encrypted outside this folder
