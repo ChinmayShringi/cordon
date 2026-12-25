@@ -1,7 +1,7 @@
 // Browser checks for the three views, driven through headless Chrome's DevTools protocol.
 // Run from web/: node test/browser.test.mjs
 // Screenshots: SCREENSHOTS=1 node test/browser.test.mjs
-import { test, before, after } from "node:test";
+import { test, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { writeFileSync, mkdtempSync, mkdirSync, existsSync } from "node:fs";
@@ -30,6 +30,8 @@ let ws;
 let sessionId;
 let nextId = 0;
 const pending = new Map();
+const consoleErrors = [];
+let onPaused;
 
 function send(method, params = {}, session = sessionId) {
   return new Promise((resolve, reject) => {
@@ -68,11 +70,16 @@ before(async () => {
       pending.get(msg.id)(msg);
       pending.delete(msg.id);
     }
+    if (msg.method === "Runtime.exceptionThrown") consoleErrors.push(msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text);
+    if (msg.method === "Runtime.consoleAPICalled" && ["error", "assert"].includes(msg.params.type)) consoleErrors.push(JSON.stringify(msg.params.args));
+    if (msg.method === "Log.entryAdded" && msg.params.entry.level === "error") consoleErrors.push(msg.params.entry.text + " " + (msg.params.entry.url ?? ""));
+    if (msg.method === "Fetch.requestPaused") onPaused?.(msg.params);
   });
   const { targetId } = await send("Target.createTarget", { url: "about:blank" }, undefined);
   ({ sessionId } = await send("Target.attachToTarget", { targetId, flatten: true }, undefined));
   await send("Page.enable");
   await send("Runtime.enable");
+  await send("Log.enable");
   if (saveShots) mkdirSync(shotsDir, { recursive: true });
 });
 
@@ -82,18 +89,22 @@ after(() => {
   server?.kill();
 });
 
+afterEach(() => {
+  assert.deepEqual(consoleErrors.splice(0), [], "browser console errors");
+});
+
 async function evaluate(expression) {
   const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
   if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
   return r.result.value;
 }
 
-async function open({ width, height = 900, reducedMotion = false }) {
+async function open({ width, height = 900, reducedMotion = false, query = "pace=0" }) {
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 700 });
   await send("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-reduced-motion", value: reducedMotion ? "reduce" : "no-preference" }],
   });
-  await send("Page.navigate", { url });
+  await send("Page.navigate", { url: url + "?" + query });
   await waitFor(() => evaluate("document.body.dataset.ready === 'yes'"), "the page to render");
 }
 
@@ -592,3 +603,228 @@ for (const { name, width, height } of [
     }
   });
 }
+
+// Chain adapter states. STATE_SHOTS=<dir> also saves viewport screenshots of each.
+const stateShotsDir = process.env.STATE_SHOTS;
+const chainState = () => evaluate("document.getElementById('chain-state').dataset.state");
+const inState = (name) => waitFor(async () => (await chainState()) === name, `state ${name}`);
+const textOf = (id) => evaluate(`document.getElementById('${id}').textContent`);
+const blocked = (id) => evaluate(`document.getElementById('${id}').getAttribute('aria-disabled') === 'true'`);
+const ledgerRows = () => evaluate("document.querySelectorAll('#explorer-list .row').length");
+
+/** A test double for a browser wallet. It holds no key and can only answer the four calls below. */
+async function withWallet({ chainId = "0x61", rejectFirst = false } = {}, body) {
+  const source = `(() => {
+    let chain = ${JSON.stringify(chainId)}, reject = ${rejectFirst};
+    const listeners = {};
+    window.walletCalls = [];
+    window.ethereum = {
+      on: (event, listener) => (listeners[event] = listener),
+      setChain: (next) => { chain = next; listeners.chainChanged?.(); },
+      async request({ method, params }) {
+        window.walletCalls.push(method);
+        if (method === "eth_requestAccounts") {
+          if (reject) { reject = false; throw Object.assign(new Error("rejected"), { code: 4001 }); }
+          return ["0x1234000000000000000000000000000000005678"];
+        }
+        if (method === "eth_chainId") return chain;
+        if (method === "wallet_switchEthereumChain") { window.ethereum.setChain(params[0].chainId); return null; }
+        throw new Error("unexpected " + method);
+      },
+    };
+  })()`;
+  const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source });
+  try {
+    await body();
+  } finally {
+    await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  }
+}
+
+for (const { name, width, height } of [
+  { name: "desktop-1280x800", width: 1280, height: 800 },
+  { name: "phone-390x844", width: 390, height: 844 },
+]) {
+  const stateShot = async (label) => {
+    if (!stateShotsDir) return;
+    mkdirSync(stateShotsDir, { recursive: true });
+    // Initial views stay at the top. Others scroll just far enough to include the state panel.
+    await evaluate(label === "initial" ? "window.scrollTo(0, 0)" : "window.scrollTo(0, Math.max(0, document.getElementById('chain-state').getBoundingClientRect().bottom + window.scrollY + 12 - innerHeight))");
+    const r = await send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(stateShotsDir, `${name}-${label}.png`), Buffer.from(r.data, "base64"));
+  };
+  const view = { width, height };
+
+  test(`${name}: the stand-in badge, and the demo auditor button beside Connect wallet`, async () => {
+    await open(view);
+    assert.equal(await textOf("mode-badge"), "Local stand-in");
+    assert.equal(await textOf("demo-auditor"), "Demo auditor · read-only public key, no funds");
+    assert.equal(await textOf("connect-wallet"), "Connect wallet");
+    const a = await rect("#connect-wallet");
+    const b = await rect("#demo-auditor");
+    assert.ok(a.right <= b.left && Math.abs(a.top - b.top) < 2, JSON.stringify({ a, b }));
+    assert.equal((await text()).includes("Live on BSC testnet"), false);
+    const badge = await rect("#mode-badge");
+    const product = await rect(".product-name");
+    const apart = badge.right <= product.left || badge.left >= product.right || badge.bottom <= product.top || badge.top >= product.bottom;
+    assert.ok(apart, `mode badge overlaps the product name: ${JSON.stringify({ badge, product })}`);
+    await stateShot("initial");
+    if (stateShotsDir) {
+      await evaluate("document.getElementById('chain-state').scrollIntoView({ block: 'end' })");
+      await stateShot("access-controls");
+    }
+  });
+
+  test(`${name}: a payment shows encrypting, signing, sending, confirming and decrypting, locked meanwhile`, async () => {
+    await open({ ...view, query: "pace=1200" });
+    await inState("no-wallet");
+    await evaluate("window.seen = []; new MutationObserver(() => window.seen.push(document.getElementById('chain-state').dataset.state)).observe(document.getElementById('chain-state'), { attributeFilter: ['data-state'] })");
+    await click("demo-next");
+    for (const stage of ["encrypting", "signing", "sending", "confirming", "decrypting"]) {
+      await inState(stage);
+      assert.match(await textOf("state-detail"), /^Simulated:/);
+      for (const id of ["demo-next", "mint", "connect-wallet", "demo-auditor"]) assert.equal(await blocked(id), true, `${id} while ${stage}`);
+      await click("demo-next");
+      await stateShot(stage);
+    }
+    await inState("no-wallet");
+    assert.deepEqual(await evaluate("[...new Set(window.seen)]"), ["encrypting", "signing", "sending", "confirming", "decrypting", "no-wallet"]);
+    assert.equal(await ledgerRows(), 1, "clicks while busy sent nothing more");
+    assert.match(await status(), /^Demo payment 1: Alice paid Carol 4,000\. The auditor still sees 0\./);
+  });
+
+  test(`${name}: connect with no wallet says so and the stand-in demo still works`, async () => {
+    await open(view);
+    await click("connect-wallet");
+    await inState("no-wallet");
+    assert.match(await textOf("state-detail"), /No browser wallet was found/);
+    await stateShot("no-wallet");
+    await demoPayments(3);
+    assert.equal(await auditor(), "12,000");
+  });
+
+  test(`${name}: wrong network offers chain 97, switches, and connects without signing`, async () => {
+    await withWallet({ chainId: "0x38" }, async () => {
+      await open(view);
+      await click("connect-wallet");
+      await inState("wrong-network");
+      assert.match(await textOf("state-detail"), /chain 56\. Switch to BSC testnet \(chain 97\)/);
+      await stateShot("wrong-network");
+      await click("state-action");
+      await inState("ready");
+      assert.equal(await textOf("state-title"), "Wallet connected");
+      assert.match(await textOf("state-detail"), /never asked to sign/);
+      await stateShot("wallet-connected");
+      await demoPayments(1);
+      assert.deepEqual(await evaluate("[...new Set(window.walletCalls)].sort()"), ["eth_chainId", "eth_requestAccounts", "wallet_switchEthereumChain"]);
+      await evaluate("window.ethereum.setChain('0x1')");
+      await inState("wrong-network");
+    });
+  });
+
+  test(`${name}: a rejected connection fails with a reason and Try again recovers`, async () => {
+    await withWallet({ rejectFirst: true }, async () => {
+      await open(view);
+      await click("connect-wallet");
+      await inState("failed");
+      assert.match(await textOf("state-detail"), /you rejected the request in your wallet\. Nothing was sent/);
+      assert.equal(await textOf("state-action"), "Try again");
+      await click("state-action");
+      await inState("ready");
+    });
+  });
+
+  test(`${name}: a failed payment stage shows recovery copy and retrying works`, async () => {
+    await open({ ...view, query: "pace=0&fail=signing" });
+    await click("demo-next");
+    await inState("failed");
+    assert.match(await textOf("state-detail"), /Failed while signing.*Nothing was sent/);
+    assert.equal(await ledgerRows(), 0);
+    await stateShot("failed");
+    await click("state-action");
+    await inState("no-wallet");
+    assert.equal(await ledgerRows(), 1);
+    assert.match(await status(), /^Demo payment 1:/);
+  });
+
+  test(`${name}: a failure after sending only checks status, so nothing is paid twice`, async () => {
+    await open({ ...view, query: "pace=0&fail=confirming" });
+    await click("demo-next");
+    await inState("failed");
+    assert.equal(await textOf("state-action"), "Check status");
+    await click("state-action");
+    await inState("no-wallet");
+    assert.equal(await ledgerRows(), 0);
+  });
+
+  test(`${name}: the demo auditor reads the view, sees no amounts, and cannot write`, async () => {
+    await open(view);
+    await demoPayments(3);
+    await click("demo-auditor");
+    await inState("ready");
+    assert.equal(await textOf("state-title"), "Demo auditor");
+    assert.match(await textOf("state-detail"), /public, read-only, zero-fund BSC testnet demo key\. In this stand-in no key is in use/);
+    assert.equal(await auditor(), "12,000");
+    assert.equal(await textOf("payer-total"), "sealed");
+    assert.equal(await textOf("payer-balance"), "sealed");
+    for (const id of ["pay-send", "mint", "burn", "self-transfer"]) assert.equal(await blocked(id), true, id);
+    await click("mint");
+    assert.match(await status(), /read only/);
+    assert.equal(await ledgerRows(), 3);
+    const size = await evaluate("({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth })");
+    assert.ok(size.scroll <= size.client, JSON.stringify(size));
+    await stateShot("demo-auditor");
+    await click("state-action");
+    await inState("no-wallet");
+    assert.equal(await textOf("payer-total"), "12,000");
+  });
+}
+
+test("the default pace is visible, and the demo still completes", async () => {
+  await open({ width: 1280, query: "" });
+  await click("demo-next");
+  assert.notEqual(await chainState(), "no-wallet");
+  await inState("no-wallet");
+  assert.equal(await ledgerRows(), 1);
+});
+
+test("a live adapter swaps in at chain.js with no page changes", async () => {
+  // Test double: the stand-in wearing mode "live". It proves the boundary, not a chain.
+  const liveDouble = `
+    import { createStandInAdapter } from "./stand-in.js";
+    export function createChainAdapter() {
+      const { advanceDay, reset, ...adapter } = createStandInAdapter({ wallet: () => window.ethereum });
+      return { ...adapter, mode: "live" };
+    }`;
+  onPaused = ({ requestId }) =>
+    void send("Fetch.fulfillRequest", {
+      requestId,
+      responseCode: 200,
+      responseHeaders: [{ name: "Content-Type", value: "text/javascript" }],
+      body: Buffer.from(liveDouble).toString("base64"),
+    });
+  await send("Network.enable");
+  await send("Network.setCacheDisabled", { cacheDisabled: true });
+  await send("Fetch.enable", { patterns: [{ urlPattern: "*/chain.js" }] });
+  try {
+    await withWallet({}, async () => {
+      await open({ width: 1280 });
+      assert.equal(await textOf("mode-badge"), "Live on BSC testnet (chain 97)");
+      const t = await text();
+      assert.equal(/Local stand-in|Local mock client|Nothing is deployed/.test(t), false);
+      assert.equal(await evaluate("document.getElementById('next-day-field').hidden"), true);
+      assert.equal(await blocked("demo-next"), true);
+      await click("demo-next");
+      assert.match(await status(), /Connect a wallet on BSC testnet/);
+      assert.equal(await ledgerRows(), 0);
+      await click("connect-wallet");
+      await inState("ready");
+      await demoPayments(1);
+      assert.equal(await ledgerRows(), 1);
+    });
+  } finally {
+    await send("Fetch.disable");
+    await send("Network.setCacheDisabled", { cacheDisabled: false });
+    onPaused = undefined;
+  }
+});

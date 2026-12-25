@@ -56,8 +56,11 @@ body {
 .label-testnet { color: var(--ink); font-weight: 600; }
 .label-mock { color: var(--ink-2); font-weight: 600; }
 .label-local { border-color: transparent; background: transparent; color: var(--ink-3); letter-spacing: 0.01em; }
+/* The execution mode must never be missed: solid for the live chain, dashed for the stand-in. */
+.label-mode { font-weight: 700; color: var(--ink); background: var(--surface); border: 1px dashed var(--ink); }
+body[data-mode="live"] .label-mode { color: var(--surface); background: var(--ink); border-style: solid; }
 
-.masthead, .demo, .daybar, .views, .facts, .limits { max-width: 1240px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
+.masthead, .demo, .access, .daybar, .views, .facts, .limits { max-width: 1240px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
 .views { padding-left: 0; padding-right: 0; }
 
 .masthead { padding-top: 28px; padding-bottom: 8px; }
@@ -141,6 +144,19 @@ input { width: 9em; font-family: var(--mono); font-variant-numeric: tabular-nums
 @media (prefers-reduced-motion: reduce) { .motion-note { display: block; } }
 
 .status { margin: 6px 0 0; font-size: 14px; color: var(--ink-2); min-height: 1.5em; font-variant-numeric: tabular-nums; }
+
+.access { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+.access-buttons { display: flex; gap: 8px; flex: none; }
+.chain-state {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
+  padding-left: 10px; border-left: 2px solid var(--border);
+}
+.chain-state p { margin: 0; flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; color: var(--ink-2); }
+.state-title { display: inline-block; margin-right: 4px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); }
+.chain-state button { flex: none; min-height: 36px; padding: 4px 12px; font-size: 14px; }
+.chain-state[data-state="failed"], .chain-state[data-state="wrong-network"] { border-left-color: var(--red); }
+.chain-state[data-state="failed"] .state-title, .chain-state[data-state="wrong-network"] .state-title { color: var(--red-text); }
+button[hidden] { display: none; }
 
 .daybar {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
@@ -349,20 +365,28 @@ code { font-family: var(--mono); font-size: 0.9em; }
   .more summary { min-height: 36px; font-size: 13px; }
   .status { margin-top: 2px; font-size: 13px; }
   .views { display: contents; }
-  .view { order: 2; border: 1px solid var(--border); border-top: 0; margin: 0 14px; padding: 10px 12px 12px; background: var(--surface); }
+  .view { order: 3; border: 1px solid var(--border); border-top: 0; margin: 0 14px; padding: 10px 12px 12px; background: var(--surface); }
   .view-auditor { order: 1; margin-top: 8px; border-top: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0; }
   .view-public { border-top: 1px solid var(--border); }
   .view-payer { border-bottom: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius); }
   .view-head { padding-bottom: 4px; margin-bottom: 6px; }
   .auditor-panel { padding: 10px 12px; }
   .auditor-value { font-size: 40px; }
-  .daybar { order: 3; margin-top: 12px; }
-  .facts { order: 4; }
-  .limits { order: 5; }
+  /* After the auditor panel, so the demo and the reveal keep the first screen. */
+  .access { order: 2; flex-direction: column; align-items: stretch; gap: 8px; width: auto; margin: 8px 14px; padding: 0; }
+  .access-buttons button { min-width: 0; font-size: 13px; line-height: 1.3; padding: 6px 10px; }
+  #connect-wallet { flex: none; }
+  .chain-state { flex-wrap: wrap; }
+  .chain-state p { flex-basis: 100%; }
+  .daybar { order: 4; margin-top: 12px; }
+  .facts { order: 5; }
+  .limits { order: 6; }
 }
 @media (max-width: 860px) {
   .labels { font-size: 11px; gap: 6px; }
   .label { padding: 2px 6px; }
+  /* The product name holds the top right, so the mode badge starts its own row. */
+  .label-mode { margin-right: 40%; }
   .controls { flex-wrap: nowrap; }
   .controls button { font-size: 14px; }
   /* Fonts differ between computers, so the long label may wrap instead of widening the page. */
@@ -374,4 +398,4 @@ code { font-family: var(--mono); font-size: 0.9em; }
 }
 
 /* Every block of text sits on an opaque surface, so nothing depends on what is painted behind it. */
-.masthead, .demo, .daybar, .facts, .limits { background-color: var(--canvas); }
+.masthead, .demo, .access, .daybar, .facts, .limits { background-color: var(--canvas); }

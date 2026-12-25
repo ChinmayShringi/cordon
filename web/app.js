@@ -1,15 +1,22 @@
-// Page logic for the three views. Reads only through the mock client interface.
-import { ACCOUNTS, USD, U64_MAX, createMockClient } from "./mock-client.js";
+// Page logic for the three views. Reaches the chain only through the chain adapter.
+import { USD, U64_MAX } from "./mock-client.js";
+import { createChainAdapter } from "./chain.js";
+import { INITIAL, canWrite, describe, isBusy, sessionOf, transition } from "./ui-state.js";
 const $ = (id) => document.getElementById(id);
 const DEMO = [4000n * USD, 4000n * USD, 4000n * USD];
-let client;
+const WRITE_CONTROLS = ["demo-next", "pay-send", "mint", "burn", "self-transfer"];
+const adapter = createChainAdapter(location.search);
+let state = INITIAL;
+let reading;
 /** What the payer and the auditor could read right after each demo payment. */
 let demoResults = [];
-let viewedDay = 0;
-let firstDay = 0;
-let sender = ACCOUNTS.alice.address;
+const demoWrites = new WeakSet();
+/** Undefined means the adapter's default: the first sender, today. */
+let sender;
+let viewedDay;
+let walletChanged = false;
 const short = (a) => (a === "0x0000000000000000000000000000000000000000" ? "none" : a.slice(0, 6) + "..." + a.slice(-4));
-const nameOf = (a) => Object.values(ACCOUNTS).find((x) => x.address === a)?.name ?? short(a);
+const nameOf = (a) => [...(reading?.senders ?? []), reading?.payee].find((x) => x?.address === a)?.name ?? short(a);
 export function formatUsd(units) {
     const whole = units / USD;
     const frac = units % USD;
@@ -33,12 +40,11 @@ function el(tag, cls, text) {
         e.textContent = text;
     return e;
 }
-function renderExplorer() {
+function renderExplorer({ ledger }) {
     const list = $("explorer-list");
     list.replaceChildren();
-    const rows = client.publicLedger();
-    $("explorer-empty").hidden = rows.length > 0;
-    for (const r of [...rows].reverse()) {
+    $("explorer-empty").hidden = ledger.length > 0;
+    for (const r of [...ledger].reverse()) {
         const li = el("li", "row" + (r.counted ? "" : " uncounted"));
         li.dataset.kind = r.kind;
         const head = el("div", "row-head");
@@ -59,23 +65,24 @@ function renderExplorer() {
         li.append(head, path, amount, tag);
         list.append(li);
     }
-    const counted = rows.filter((r) => r.counted).length;
+    const counted = ledger.filter((r) => r.counted).length;
     $("explorer-count").textContent = counted + (counted === 1 ? " counted payment" : " counted payments");
 }
-function renderPayer() {
-    const v = client.payerView(sender, viewedDay);
+function renderPayer({ sender, payer, dailyLimit }) {
     $("payer-name").textContent = nameOf(sender);
-    $("payer-balance").textContent = formatUsd(v.balance);
-    $("payer-total").textContent = formatUsd(v.total);
-    $("payer-total-note").textContent = v.saturated
-        ? "Saturated at uint64 max. The total never wraps to 0."
-        : v.total > client.dailyLimit
-            ? "Over the daily limit."
-            : "At or under the daily limit.";
+    $("payer-balance").textContent = payer ? formatUsd(payer.balance) : "sealed";
+    $("payer-total").textContent = payer ? formatUsd(payer.total) : "sealed";
+    $("payer-total-note").textContent = !payer
+        ? "Only the sender can decrypt these amounts."
+        : payer.total === U64_MAX
+            ? "Saturated at uint64 max. The total never wraps to 0."
+            : payer.total > dailyLimit
+                ? "Over the daily limit."
+                : "At or under the daily limit.";
     const list = $("payer-list");
     list.replaceChildren();
-    $("payer-empty").hidden = v.actions.length > 0;
-    for (const a of [...v.actions].reverse()) {
+    $("payer-empty").hidden = !payer || payer.actions.length > 0;
+    for (const a of [...(payer?.actions ?? [])].reverse()) {
         const outgoing = a.from === sender;
         const li = el("li", "row" + (a.counted && outgoing ? "" : " uncounted"));
         const head = el("div", "row-head");
@@ -93,22 +100,25 @@ function renderPayer() {
         li.append(head, amount);
         list.append(li);
     }
-    drawGauge("payer-gauge", v.total, true);
+    drawGauge("payer-gauge", payer?.total ?? 0n, payer !== null);
 }
-function renderAuditor() {
-    const v = client.auditorView(sender, viewedDay);
-    const panel = $("auditor-panel");
-    panel.dataset.state = v.disclosed ? "disclosed" : "sealed";
+function renderAuditor({ sender, day, ledger, auditorView: view }) {
+    const disclosed = view !== null && view > 0n;
+    const counted = ledger.filter((a) => a.counted && a.from === sender && a.day === day).length;
+    $("auditor-panel").dataset.state = disclosed ? "disclosed" : "sealed";
     $("auditor-sender").textContent = nameOf(sender);
-    $("auditor-value").textContent = formatUsd(v.view);
-    $("auditor-stamp").textContent = v.disclosed ? "Disclosed" : "Sealed";
-    $("auditor-note").textContent = v.disclosed
-        ? "The daily total passed the limit, so the auditor can read it."
-        : v.countedPayments === 0
-            ? "No counted payment from this sender on this day. The view reads 0."
-            : "The daily total is at or under the limit, so the view reads 0.";
-    $("auditor-count").textContent = String(v.countedPayments);
-    drawGauge("auditor-gauge", v.view, v.disclosed);
+    $("auditor-value").textContent = view === null ? "?" : formatUsd(view);
+    $("auditor-stamp").textContent = disclosed ? "Disclosed" : "Sealed";
+    $("auditor-note").textContent =
+        view === null
+            ? "Only the auditor can decrypt this view."
+            : disclosed
+                ? "The daily total passed the limit, so the auditor can read it."
+                : counted === 0
+                    ? "No counted payment from this sender on this day. The view reads 0."
+                    : "The daily total is at or under the limit, so the view reads 0.";
+    $("auditor-count").textContent = String(counted);
+    drawGauge("auditor-gauge", view ?? 0n, disclosed);
 }
 // A vertical scale from 0 to 16,000 USD. The limit line sits at 10,000.
 const SCALE_MAX = 16000n * USD;
@@ -124,53 +134,170 @@ function renderSteps() {
     steps.forEach((s, i) => {
         const result = demoResults[i];
         const planned = DEMO.slice(0, i + 1).reduce((sum, amount) => sum + amount, 0n);
+        const view = result?.view ?? null;
         s.dataset.done = result ? "yes" : "no";
-        s.classList.toggle("step-reveal", result?.disclosed ?? false);
-        s.querySelector(".step-total").textContent = "total " + formatUsd(result ? result.total : planned);
-        s.querySelector(".step-view").textContent = "auditor sees " + (result ? formatUsd(result.view) : "?");
+        s.classList.toggle("step-reveal", view !== null && view > 0n);
+        s.querySelector(".step-total").textContent = "total " + formatUsd(result?.total ?? planned);
+        s.querySelector(".step-view").textContent = "auditor sees " + (view === null ? "?" : formatUsd(view));
     });
-    const next = $("demo-next");
-    if (demoResults.length < DEMO.length) {
-        next.textContent = "Send demo payment " + (demoResults.length + 1) + " of 3 (4,000)";
-        next.removeAttribute("aria-disabled");
-    }
-    else {
-        next.textContent = "All three demo payments sent";
-        next.setAttribute("aria-disabled", "true");
-    }
+    $("demo-next").textContent =
+        demoResults.length < DEMO.length ? "Send demo payment " + (demoResults.length + 1) + " of 3 (4,000)" : "All three demo payments sent";
 }
-function renderDay() {
-    const today = client.currentDay();
-    $("day-label").textContent = dayLabel(viewedDay) + (viewedDay === today ? " (today)" : " (earlier day)");
-    $("day-prev").disabled = viewedDay <= firstDay;
-    $("day-next").disabled = viewedDay >= today;
+function renderDay({ day, today, firstDay }) {
+    $("day-label").textContent = dayLabel(day) + (day === today ? " (today)" : " (earlier day)");
+    $("day-prev").disabled = day <= firstDay;
+    $("day-next").disabled = day >= today;
+}
+function renderSenders({ senders }) {
+    const select = $("sender-select");
+    const wanted = senders.map((a) => a.address).join();
+    if ([...select.options].map((o) => o.value).join() !== wanted) {
+        select.replaceChildren(...senders.map((a) => new Option(adapter.mode === "stand-in" ? a.name + " (mock)" : a.name, a.address)));
+    }
+    $("demo-who").textContent = senders[0].name + " pays " + reading.payee.name;
 }
 function render() {
-    renderExplorer();
-    renderPayer();
-    renderAuditor();
+    if (reading) {
+        renderSenders(reading);
+        $("sender-select").value = reading.sender;
+        renderExplorer(reading);
+        renderPayer(reading);
+        renderAuditor(reading);
+        renderDay(reading);
+    }
     renderSteps();
-    renderDay();
+    renderState();
+}
+function renderState() {
+    const notice = describe(state, adapter.mode);
+    $("chain-state").dataset.state = state.kind;
+    $("state-title").textContent = notice.title;
+    $("state-detail").textContent = notice.detail;
+    const action = $("state-action");
+    action.hidden = !notice.action;
+    action.dataset.action = notice.action ?? "";
+    action.textContent = notice.actionLabel ?? "";
+    const writable = canWrite(state, adapter.mode);
+    for (const id of WRITE_CONTROLS) {
+        const off = !writable || (id === "demo-next" && demoResults.length >= DEMO.length);
+        if (off)
+            $(id).setAttribute("aria-disabled", "true");
+        else
+            $(id).removeAttribute("aria-disabled");
+    }
+    for (const id of ["connect-wallet", "demo-auditor"]) {
+        if (isBusy(state))
+            $(id).setAttribute("aria-disabled", "true");
+        else
+            $(id).removeAttribute("aria-disabled");
+    }
 }
 function announce(text) {
     $("live-status").textContent = text;
 }
-function afterAction(text) {
-    viewedDay = client.currentDay();
-    render();
-    announce(text);
+function dispatch(event) {
+    const before = state;
+    state = transition(state, event);
+    renderState();
+    if (state === before)
+        return;
+    const needsAttention = state.kind === "failed" || state.kind === "wrong-network" || (state.kind === "no-wallet" && state.missing);
+    // The panel carries the full text, so the status line only points to it.
+    if (isBusy(state))
+        announce(describe(state, adapter.mode).title + "...");
+    else if (needsAttention)
+        announce(describe(state, adapter.mode).title + ". Details next to Connect wallet.");
+    if (needsAttention)
+        $("chain-state").scrollIntoView({ block: "nearest" });
 }
-function auditorSays() {
-    const v = client.auditorView(sender, client.currentDay());
-    return v.disclosed ? "The auditor now sees " + formatUsd(v.view) + "." : "The auditor still sees 0.";
+async function load() {
+    reading = await adapter.read(sessionOf(state), sender, viewedDay);
+    const last = demoResults.at(-1);
+    if (last?.pending && reading.sender === reading.senders[0].address && reading.day === reading.today) {
+        demoResults[demoResults.length - 1] = { total: reading.payer?.total ?? null, view: reading.auditorView, pending: false };
+    }
 }
-function setup() {
-    client = createMockClient();
-    demoResults = [];
-    viewedDay = client.currentDay();
-    firstDay = viewedDay;
-    sender = $("sender-select").value || ACCOUNTS.alice.address;
+function writtenMessage(write, moved) {
+    const view = reading.auditorView;
+    const auditor = view === null ? "" : view > 0n ? " The auditor now sees " + formatUsd(view) + "." : " The auditor still sees 0.";
+    const amount = moved === null ? "an encrypted amount" : formatUsd(moved);
+    if (write.kind === "mint")
+        return "Minted " + formatUsd(write.amount) + " to " + nameOf(write.to) + ". Not counted." + auditor;
+    if (write.kind === "burn")
+        return nameOf(write.from) + " burned " + formatUsd(write.amount) + ". Not counted." + auditor;
+    if (write.from === write.to)
+        return nameOf(write.from) + " transferred " + formatUsd(write.amount) + " to itself. Not counted." + auditor;
+    const paid = nameOf(write.from) + " paid " + nameOf(write.to) + " " + amount + "." + auditor;
+    return demoWrites.has(write) ? "Demo payment " + demoResults.length + ": " + paid : paid;
+}
+/** Runs one intent from start to finish. Ignored while another one is running. */
+async function run(intent, message) {
+    if (isBusy(state))
+        return;
+    dispatch({ type: "start", intent });
+    try {
+        if (intent.op === "connect") {
+            if (intent.switchFirst)
+                await adapter.switchNetwork();
+            dispatch({ type: "connected", connection: await adapter.connect(intent.role) });
+            // The session changed, so what may be read changed with it.
+            if (state.kind === "ready")
+                await run({ op: "read" }, () => describe(state, adapter.mode).title + ".");
+            else
+                await load();
+        }
+        else if (intent.op === "write") {
+            const { moved } = await adapter.write(intent.write, (step) => dispatch({ type: "step", step }));
+            if (demoWrites.has(intent.write))
+                demoResults.push({ total: null, view: null, pending: true });
+            viewedDay = undefined;
+            dispatch({ type: "read" });
+            await load();
+            dispatch({ type: "done" });
+            announce(writtenMessage(intent.write, moved));
+        }
+        else {
+            await load();
+            dispatch({ type: "done" });
+            if (message)
+                announce(message());
+        }
+    }
+    catch (error) {
+        const rejected = error.code === 4001;
+        const reason = rejected ? "you rejected the request in your wallet" : error.message || String(error);
+        dispatch({ type: "failed", reason });
+    }
     render();
+    if (walletChanged && !isBusy(state))
+        recheckWallet();
+}
+/** The account or chain moved under us, so ask the wallet again rather than trust the old session. */
+function recheckWallet() {
+    if (state.kind === "connecting")
+        return;
+    if (isBusy(state)) {
+        walletChanged = true;
+        return;
+    }
+    walletChanged = false;
+    if (sessionOf(state)?.role !== "wallet" && state.kind !== "wrong-network")
+        return;
+    sender = undefined;
+    void run({ op: "connect", role: "wallet" });
+}
+function send(write, demo = false) {
+    if (!canWrite(state, adapter.mode)) {
+        if (isBusy(state))
+            return;
+        announce(sessionOf(state)?.role === "demo-auditor"
+            ? "The demo auditor is read only. Leave demo auditor to send payments."
+            : "Connect a wallet on BSC testnet (chain 97) to send.");
+        return;
+    }
+    if (demo)
+        demoWrites.add(write);
+    void run({ op: "write", write });
 }
 /** Reads the digits themselves, because large amounts lose their last decimals as a number. */
 function parseAmount(input) {
@@ -180,70 +307,97 @@ function parseAmount(input) {
     const units = BigInt(match[1] || "0") * USD + BigInt((match[2] ?? "").padEnd(6, "0"));
     return units > 0n && units <= U64_MAX ? units : null;
 }
-function payeeOf(from) {
-    return from === ACCOUNTS.carol.address ? ACCOUNTS.alice.address : ACCOUNTS.carol.address;
+function renderMode() {
+    const live = adapter.mode === "live";
+    document.body.dataset.mode = adapter.mode;
+    $("mode-badge").textContent = live ? "Live on BSC testnet (chain 97)" : "Local stand-in";
+    $("mode-note").textContent = live
+        ? "Payments are real testnet transactions, test token, no real funds"
+        : "Local mock client, nothing deployed, no real funds";
+    $("limit-chain").textContent = live ? "Mock token only, testnet only." : "Mock token only, testnet only. Nothing is deployed.";
+    $("next-day-field").hidden = !adapter.advanceDay;
 }
-window.addEventListener("DOMContentLoaded", () => {
+window.addEventListener("DOMContentLoaded", async () => {
     const select = $("sender-select");
-    for (const a of [ACCOUNTS.alice, ACCOUNTS.bob]) {
-        const o = document.createElement("option");
-        o.value = a.address;
-        o.textContent = a.name + " (mock)";
-        select.append(o);
-    }
-    setup();
+    renderMode();
+    adapter.onWalletChange(recheckWallet);
+    $("connect-wallet").addEventListener("click", () => void run({ op: "connect", role: "wallet" }));
+    $("demo-auditor").addEventListener("click", () => void run({ op: "connect", role: "demo-auditor" }));
+    $("state-action").addEventListener("click", () => {
+        const action = $("state-action").dataset.action;
+        if (action === "switch")
+            void run({ op: "connect", role: "wallet", switchFirst: true });
+        else if (action === "retry" && state.kind === "failed") {
+            const { retry } = state;
+            void run(retry, () => "Status checked.");
+        }
+        else if (action === "leave") {
+            dispatch({ type: "leave" });
+            sender = undefined;
+            void run({ op: "read" }, () => "No wallet connected.");
+        }
+    });
     $("demo-next").addEventListener("click", () => {
         const amount = DEMO[demoResults.length];
-        if (amount === undefined)
+        if (amount === undefined || !reading)
             return;
-        sender = ACCOUNTS.alice.address;
-        select.value = sender;
-        client.transfer(ACCOUNTS.alice.address, ACCOUNTS.carol.address, amount);
-        const { view, disclosed } = client.auditorView(sender);
-        demoResults = [...demoResults, { total: client.payerView(sender).total, view, disclosed }];
-        afterAction("Demo payment " + demoResults.length + ": Alice paid Carol 4,000. " + auditorSays());
+        const from = reading.senders[0].address;
+        if (!isBusy(state))
+            sender = from;
+        send({ kind: "pay", from, to: reading.payee.address, amount }, true);
     });
     $("pay-form").addEventListener("submit", (e) => {
         e.preventDefault();
         const amount = parseAmount($("pay-amount"));
         if (amount === null)
             return announce("Enter an amount above 0, with at most 6 decimals, up to " + formatUsd(U64_MAX) + ".");
-        const r = client.transfer(sender, payeeOf(sender), amount);
-        afterAction(nameOf(sender) + " paid " + nameOf(payeeOf(sender)) + " " + formatUsd(r.moved) + ". " + auditorSays());
+        if (reading)
+            send({ kind: "pay", from: reading.sender, to: reading.payee.address, amount });
     });
     $("self-transfer").addEventListener("click", () => {
-        client.transfer(sender, sender, 1000n * USD);
-        afterAction(nameOf(sender) + " transferred 1,000 to itself. Not counted. " + auditorSays());
+        if (reading)
+            send({ kind: "pay", from: reading.sender, to: reading.sender, amount: 1000n * USD });
     });
     $("mint").addEventListener("click", () => {
-        client.mint(sender, 1000n * USD);
-        afterAction("Minted 1,000 to " + nameOf(sender) + ". Not counted. " + auditorSays());
+        if (reading)
+            send({ kind: "mint", to: reading.sender, amount: 1000n * USD });
     });
     $("burn").addEventListener("click", () => {
-        client.burn(sender, 1000n * USD);
-        afterAction(nameOf(sender) + " burned 1,000. Not counted. " + auditorSays());
+        if (reading)
+            send({ kind: "burn", from: reading.sender, amount: 1000n * USD });
     });
     $("next-day").addEventListener("click", () => {
-        client.advanceDay();
-        afterAction("New UTC day " + dayLabel(client.currentDay()) + ". Each sender starts a fresh daily total.");
+        if (isBusy(state))
+            return;
+        adapter.advanceDay?.();
+        viewedDay = undefined;
+        void run({ op: "read" }, () => "New UTC day " + dayLabel(reading.today) + ". Each sender starts a fresh daily total.");
     });
     $("reset").addEventListener("click", () => {
-        setup();
-        announce("Demo reset.");
+        if (isBusy(state))
+            return;
+        adapter.reset?.();
+        demoResults = [];
+        viewedDay = undefined;
+        void run({ op: "read" }, () => "Demo reset.");
     });
     select.addEventListener("change", () => {
+        if (isBusy(state)) {
+            select.value = reading?.sender ?? "";
+            return;
+        }
         sender = select.value;
-        render();
-        announce("Showing " + nameOf(sender) + ".");
+        void run({ op: "read" }, () => "Showing " + nameOf(reading.sender) + ".");
     });
-    $("day-prev").addEventListener("click", () => {
-        viewedDay -= 1;
-        render();
-    });
-    $("day-next").addEventListener("click", () => {
-        viewedDay += 1;
-        render();
-    });
+    const moveDay = (by) => {
+        if (isBusy(state) || !reading)
+            return;
+        viewedDay = reading.day + by;
+        void run({ op: "read" }, () => "Showing " + dayLabel(reading.day) + ".");
+    };
+    $("day-prev").addEventListener("click", () => moveDay(-1));
+    $("day-next").addEventListener("click", () => moveDay(1));
+    await run({ op: "read" }, () => "No payments yet.");
     document.body.dataset.ready = "yes";
 });
 export { U64_MAX };

@@ -17,6 +17,7 @@
   <meta name="twitter:title" content="Cordon: Sealed until the daily limit is passed (testnet mock)">
   <meta name="twitter:description" content="Cordon is a local testnet mock on BNB Chain where payment amounts stay encrypted until a sender passes a published daily limit. Test token, no real funds.">
 
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="app.js"></script>
 </head>
@@ -26,7 +27,8 @@
   <div class="labels" role="note" aria-label="Network and token labels">
     <span class="label label-testnet">TESTNET ONLY</span>
     <span class="label label-mock">MOCK TOKEN tmUSD</span>
-    <span class="label label-local">Local mock client, nothing deployed, no real funds</span>
+    <strong id="mode-badge" class="label label-mode"></strong>
+    <span id="mode-note" class="label label-local"></span>
   </div>
 
   <header class="masthead">
@@ -38,7 +40,7 @@
   <section class="demo" aria-labelledby="demo-title">
     <div class="demo-head">
       <h2 id="demo-title">Demo: 12,000 split into three payments of 4,000</h2>
-      <p>Alice pays Carol three times. Watch the auditor column.</p>
+      <p><span id="demo-who">Alice pays Carol</span> three times. Watch the auditor column.</p>
     </div>
     <ol id="steps" class="steps">
       <li data-done="no"><span class="step-n">1</span><span class="step-amt">4,000</span><span class="step-total">total 4,000</span><span class="step-view">auditor sees ?</span></li>
@@ -59,7 +61,7 @@
           <label for="pay-amount">Pay amount (tmUSD)</label>
           <span class="inline">
             <input id="pay-amount" type="number" min="0.000001" step="any" value="1000" inputmode="decimal">
-            <button type="submit">Send payment</button>
+            <button id="pay-send" type="submit">Send payment</button>
           </span>
         </form>
         <div class="field">
@@ -70,7 +72,7 @@
             <button id="self-transfer" type="button">Self-transfer 1,000</button>
           </span>
         </div>
-        <div class="field">
+        <div id="next-day-field" class="field">
           <span>UTC day bucket</span>
           <button id="next-day" type="button">Move to next UTC day</button>
         </div>
@@ -78,6 +80,17 @@
     </details>
     <p class="motion-note">Reduced motion is on. Changes appear at once, with no animation.</p>
     <p id="live-status" class="status" role="status" aria-live="polite">No payments yet.</p>
+  </section>
+
+  <section class="access" aria-label="Wallet and auditor access">
+    <div class="access-buttons">
+      <button id="connect-wallet" type="button">Connect wallet</button>
+      <button id="demo-auditor" type="button">Demo auditor · read-only public key, no funds</button>
+    </div>
+    <div id="chain-state" class="chain-state" data-state="no-wallet">
+      <p><strong id="state-title" class="state-title"></strong> <span id="state-detail"></span></p>
+      <button id="state-action" type="button" hidden></button>
+    </div>
   </section>
 
   <div class="daybar">
@@ -157,7 +170,7 @@
       <li>The day is a UTC calendar day bucket, not a rolling 24 hour window.</li>
       <li>Mints, burns and transfers to oneself are not counted as payments.</li>
       <li>The running daily total saturates at uint64 max (18,446,744,073,709.551615 tmUSD) and never wraps to 0.</li>
-      <li>Mock token only, testnet only. Nothing is deployed.</li>
+      <li id="limit-chain">Mock token only, testnet only. Nothing is deployed.</li>
     </ul>
   </section>
 </body>
