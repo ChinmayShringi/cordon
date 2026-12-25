@@ -441,3 +441,154 @@ test("the gauge track has an opaque background, not a transparent one", async ()
   }
   assert.deepEqual(backgrounds, ["rgb(244, 244, 245)", "rgb(244, 244, 245)"]);
 });
+
+// Cordon product name, metadata, and the step 3 auditor text contrast.
+const TITLE = "Cordon: Sealed until the daily limit is passed (testnet mock)";
+const DESCRIPTION = "Cordon is a local testnet mock on BNB Chain where payment amounts stay encrypted until a sender passes a published daily limit. Test token, no real funds.";
+
+function luminance(rgb) {
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrast(a, b) {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+const parseRgb = (s) => s.match(/[\d.]+/g).slice(0, 3).map(Number);
+
+test("Cordon is in the title, the description and the Open Graph and Twitter tags", async () => {
+  await open({ width: 1280, height: 720 });
+  const meta = await evaluate(`(() => {
+    const m = (s) => document.querySelector(s)?.getAttribute('content') ?? null;
+    return {
+      title: document.title,
+      description: m('meta[name="description"]'),
+      ogTitle: m('meta[property="og:title"]'),
+      ogDescription: m('meta[property="og:description"]'),
+      twitterTitle: m('meta[name="twitter:title"]'),
+      twitterDescription: m('meta[name="twitter:description"]'),
+      canonical: document.querySelectorAll('link[rel="canonical"]').length,
+      jsonLd: document.querySelectorAll('script[type="application/ld+json"]').length,
+    };
+  })()`);
+  assert.equal(meta.title, TITLE);
+  assert.equal(meta.ogTitle, TITLE);
+  assert.equal(meta.twitterTitle, TITLE);
+  assert.equal(meta.description, DESCRIPTION);
+  assert.equal(meta.ogDescription, DESCRIPTION);
+  assert.equal(meta.twitterDescription, DESCRIPTION);
+  assert.equal(meta.canonical, 0);
+  assert.equal(meta.jsonLd, 0);
+  for (const file of ["robots.txt", "sitemap.xml"]) {
+    assert.equal((await fetch(new URL(file, url))).status, 404, `${file} should not exist`);
+  }
+});
+
+for (const { name, width, height } of [
+  { name: "1280x720", width: 1280, height: 720 },
+  { name: "390x844", width: 390, height: 844 },
+]) {
+  test(`${name}: Cordon is rendered on the page, and the page fits with headroom`, async () => {
+    await open({ width, height });
+    const brand = await evaluate(`(() => {
+      const el = document.querySelector('.product-name');
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return {
+        text: el.textContent.trim(),
+        box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height },
+        fontSize: s.fontSize, fontWeight: s.fontWeight, color: s.color, letterSpacing: s.letterSpacing,
+        visible: s.visibility === 'visible' && s.display !== 'none' && Number(s.opacity) > 0,
+        onTop: hit === el || el.contains(hit),
+      };
+    })()`);
+    assert.equal(brand.text, "Cordon");
+    assert.ok(brand.visible && brand.box.width > 0 && brand.box.height > 0, JSON.stringify(brand));
+    assert.ok(brand.onTop, `Cordon is covered: ${JSON.stringify(brand)}`);
+    assert.ok(brand.box.left >= 0 && brand.box.right <= width && brand.box.top >= 0 && brand.box.bottom <= height, JSON.stringify(brand.box));
+    assert.equal(brand.fontSize, "14px");
+    assert.equal(brand.fontWeight, "700");
+    assert.equal(brand.color, "rgb(9, 9, 11)");
+    assert.ok(Math.abs(parseFloat(brand.letterSpacing) - -0.14) < 0.01, `tracking ${brand.letterSpacing}`);
+    if (width >= 861) {
+      const track = await evaluate(`(() => {
+        const el = document.querySelector('.kicker-track');
+        const s = getComputedStyle(el);
+        const k = document.querySelector('.kicker').getBoundingClientRect();
+        const n = document.querySelector('.product-name').getBoundingClientRect();
+        const t = el.getBoundingClientRect();
+        return { text: el.textContent.trim(), fontSize: s.fontSize, fontWeight: s.fontWeight, color: s.color, transform: s.textTransform, spacing: s.letterSpacing, sameLine: Math.abs((n.top + n.bottom) / 2 - (t.top + t.bottom) / 2) < 4 && t.left >= n.right - 1, kickerHeight: k.height };
+      })()`);
+      assert.equal(track.text, "· BNB Chain privacy, Zama track");
+      assert.equal(track.fontSize, "11px");
+      assert.equal(track.fontWeight, "600");
+      assert.equal(track.color, "rgb(82, 82, 91)");
+      assert.equal(track.transform, "uppercase");
+      assert.ok(Math.abs(parseFloat(track.spacing) - 0.66) < 0.01, `tracking ${track.spacing}`);
+      assert.ok(track.sameLine, JSON.stringify(track));
+      assert.equal(track.kickerHeight, 18);
+    }
+
+    const labels = await text();
+    for (const label of ["Sealed until the daily limit is passed", "TESTNET ONLY", "MOCK TOKEN tmUSD", "Local mock client, nothing deployed, no real funds"]) {
+      assert.ok(labels.includes(label), `missing ${label}`);
+    }
+
+    // Step 3 after the third payment: "auditor sees 12,000" uses --red-text on the pink step.
+    await demoPayments(3);
+    const step = await evaluate(`(() => {
+      const li = document.querySelectorAll('#steps li')[2];
+      const view = li.querySelector('.step-view');
+      const token = getComputedStyle(document.documentElement).getPropertyValue('--red-text').trim();
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--red-text)';
+      document.body.appendChild(probe);
+      const tokenRgb = getComputedStyle(probe).color;
+      probe.remove();
+      return { text: view.textContent.trim(), color: getComputedStyle(view).color, background: getComputedStyle(li).backgroundColor, token, tokenRgb, fontSize: getComputedStyle(view).fontSize };
+    })()`);
+    assert.equal(step.text, "auditor sees 12,000");
+    assert.equal(step.token.toLowerCase(), "#b91c1c");
+    assert.equal(step.color, step.tokenRgb);
+    assert.equal(step.color, "rgb(185, 28, 28)");
+    assert.equal(step.background, "rgb(254, 242, 242)");
+    const ratio = contrast(parseRgb(step.color), parseRgb(step.background));
+    assert.ok(ratio >= 4.5, `step 3 contrast ${ratio.toFixed(2)}:1`);
+
+    // Headroom: no sideways scroll, every visible text run stays inside the viewport, and the
+    // auditor panel ends at least 15px above the bottom. Side margins are recorded, not forced:
+    // the existing layout keeps 24px (desktop) and 14px (phone) gutters.
+    for (let payment = 3; payment >= 0; payment--) {
+      if (payment < 3) {
+        await click("reset");
+        await settle();
+        await demoPayments(payment);
+      }
+      const fit = await evaluate(`(() => {
+        const client = document.documentElement.clientWidth;
+        let right = 0, left = Infinity;
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (!n.textContent.trim() || n.parentElement.closest('.skip, .sr-only, script, style, option')) continue;
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          for (const r of range.getClientRects()) {
+            if (r.width === 0 || r.height === 0) continue;
+            left = Math.min(left, r.left);
+            right = Math.max(right, r.right);
+          }
+        }
+        const panel = document.getElementById('auditor-panel').getBoundingClientRect();
+        return { client, left, right, scroll: document.documentElement.scrollWidth, panelBottom: panel.bottom, scrollY: window.scrollY };
+      })()`);
+      assert.equal(fit.scrollY, 0);
+      assert.ok(fit.scroll <= fit.client, JSON.stringify(fit));
+      assert.ok(fit.left >= 0 && fit.right <= fit.client, `text runs outside the viewport: ${JSON.stringify(fit)}`);
+      assert.ok(height - fit.panelBottom >= 15, `vertical headroom ${height - fit.panelBottom}px after ${payment} payments: ${JSON.stringify(fit)}`);
+    }
+  });
+}
