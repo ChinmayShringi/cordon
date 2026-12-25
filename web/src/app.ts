@@ -17,7 +17,7 @@ const LIVE_DESCRIPTION =
 const WAIT_ENCRYPTING = "Encrypting on Zama testnet (about 10 seconds)...";
 const WAIT_CONFIRMING = "Waiting for BSC testnet confirmation (usually 12 to 24 seconds)...";
 
-/** Not on the adapter's types yet. An adapter that knows a transaction hash may add it. */
+/** The contract keeps no hash for a movement, so only an adapter that reads event logs can add one to a row. */
 type Linked = { txHash?: string };
 
 let adapter: ChainAdapter;
@@ -176,6 +176,8 @@ function renderAuditor({ sender, day, ledger, auditorView: view, notShown }: Rea
           : "The daily total is at or under the limit, so the view reads 0.";
   $("auditor-count").textContent = String(counted);
   capNote("auditor-cap", notShown.senderDays, "sender-day");
+  // A cut list must not hide a payer: any address can still be checked by hand.
+  if (notShown.senderDays > 0) $("auditor-cap").textContent += ". To check a sender who is missing here, type the address above.";
   drawGauge("auditor-gauge", view ?? 0n, disclosed);
 }
 
@@ -332,7 +334,7 @@ async function run(intent: Intent, message?: () => string) {
       if (state.kind === "ready") await run({ op: "read" }, () => describe(state, adapter.mode).title + ".");
       else await load();
     } else if (intent.op === "write") {
-      const { moved, txHash } = (await adapter.write(intent.write, (step) => dispatch({ type: "step", step }))) as { moved: bigint | null } & Linked;
+      const { moved, txHash } = await adapter.write(intent.write, (step) => dispatch({ type: "step", step }));
       if (demoWrites.has(intent.write)) demoResults.push({ total: null, view: null, pending: true });
       viewedDay = undefined;
       dispatch({ type: "read" });

@@ -147,7 +147,7 @@ export function createLiveAdapter(parts: LiveParts): ChainAdapter {
       onStep("confirming");
       if (!(await parts.confirm(hash))) throw new Error("The transaction was included but it failed, so nothing moved");
       // Only the sender can decrypt what moved, and the next read shows it.
-      return { moved: null };
+      return { moved: null, txHash: hash };
     },
   };
 }

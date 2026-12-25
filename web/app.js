@@ -164,6 +164,9 @@ function renderAuditor({ sender, day, ledger, auditorView: view, notShown }) {
                     : "The daily total is at or under the limit, so the view reads 0.";
     $("auditor-count").textContent = String(counted);
     capNote("auditor-cap", notShown.senderDays, "sender-day");
+    // A cut list must not hide a payer: any address can still be checked by hand.
+    if (notShown.senderDays > 0)
+        $("auditor-cap").textContent += ". To check a sender who is missing here, type the address above.";
     drawGauge("auditor-gauge", view ?? 0n, disclosed);
 }
 // A vertical scale from 0 to 16,000 USD. The limit line sits at 10,000.
@@ -328,7 +331,7 @@ async function run(intent, message) {
                 await load();
         }
         else if (intent.op === "write") {
-            const { moved, txHash } = (await adapter.write(intent.write, (step) => dispatch({ type: "step", step })));
+            const { moved, txHash } = await adapter.write(intent.write, (step) => dispatch({ type: "step", step }));
             if (demoWrites.has(intent.write))
                 demoResults.push({ total: null, view: null, pending: true });
             viewedDay = undefined;

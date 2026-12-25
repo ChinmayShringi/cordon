@@ -110,7 +110,8 @@ void describe('the live adapter behind the web page', async function () {
 
   void it('discloses the total to the auditor at the third payment of 4,000, and never before', async () => {
     const { adapter, state } = page;
-    await adapter.write({ kind: 'mint', to: me, amount: 20_000n * USD }, none);
+    const mint = await adapter.write({ kind: 'mint', to: me, amount: 20_000n * USD }, none);
+    assert.match(mint.txHash!, /^0x[0-9a-f]{64}$/, 'the page can link the transaction');
     const seen: [bigint, bigint | null][] = [];
     for (let i = 0; i < 3; i++) {
       const steps: Step[] = [];

@@ -991,12 +991,12 @@ for (const { name, width, height } of [
     await withLive(async () => {
       await open({ ...view, query: "notShown=1,1" });
       assert.equal(await textOf("explorer-cap"), "1 older movement is not shown");
-      assert.equal(await textOf("auditor-cap"), "1 older sender-day is not shown");
+      assert.equal(await textOf("auditor-cap"), "1 older sender-day is not shown. To check a sender who is missing here, type the address above.");
       // A mint comes from the zero address, which is not "no sender yet".
       await open({ ...view, query: "history&notShown=3,2" });
       assert.match(await evaluate("document.querySelector('#explorer-list .row[data-kind=mint] .row-path').textContent"), /^none/);
       assert.equal(await textOf("explorer-cap"), "3 older movements are not shown");
-      assert.equal(await textOf("auditor-cap"), "2 older sender-days are not shown");
+      assert.equal(await textOf("auditor-cap"), "2 older sender-days are not shown. To check a sender who is missing here, type the address above.");
       assert.equal(await shown("payer-cap"), false, "no payer list without a payer");
       assert.equal(await css("#explorer-cap", "color"), "rgb(82, 82, 91)");
 
