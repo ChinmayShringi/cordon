@@ -44,6 +44,7 @@ export function createStandInAdapter({ pace = 0, failAt, wallet = () => undefine
         ledger: client.publicLedger(),
         payer,
         auditorView: client.auditorView(sender, day).view,
+        notShown: { actions: 0, senderDays: 0 },
       };
     },
     async write(write, onStep) {

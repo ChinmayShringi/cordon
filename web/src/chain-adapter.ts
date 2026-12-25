@@ -37,6 +37,8 @@ export type Reading = {
   payer: { balance: bigint; total: bigint; actions: readonly Action[] } | null;
   /** The auditor view: 0 at or under the limit, the total above it. null when not decryptable. */
   auditorView: bigint | null;
+  /** How much older history exists that this reading leaves out. The page must say so when it is not 0. */
+  notShown: { actions: number; senderDays: number };
 };
 
 export interface ChainAdapter {

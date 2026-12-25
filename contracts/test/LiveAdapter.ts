@@ -167,22 +167,22 @@ void describe('the live adapter behind the web page', async function () {
     assert.equal(r.auditorView, 0n);
   });
 
-  void it('keeps an earlier day readable after the day changes', async (t) => {
-    const { adapter, state } = page;
-    await adapter.write({ kind: 'mint', to: me, amount: 30_000n * USD }, none);
-    await adapter.write({ kind: 'pay', from: me, to: payee, amount: 11_000n * USD }, none);
-    await provider.request({ method: 'evm_increaseTime', params: [DAY] });
-    mock.timers.enable({ apis: ['Date'], now: Date.now() + DAY * 1000 });
-    t.after(() => mock.timers.reset());
-    await provider.request({ method: 'evm_mine', params: [] });
-    const today = await adapter.read(session(alice));
-    assert.equal(today.payer!.total, 0n);
-    assert.equal(today.auditorView, 0n);
-    assert.equal(today.firstDay, today.today - 1);
-    const before = await adapter.read(session(alice), undefined, today.today - 1);
-    assert.equal(before.payer!.total, 11_000n * USD);
-    assert.equal(before.auditorView, 11_000n * USD);
-    assert.equal(state.permits, 1, 'the old permit has expired, so the wallet signs a new one');
+  void it('reads the newest 100 movements, says how many it leaves out, and never loses a payer', async () => {
+    const { adapter, token } = page;
+    // Bob pays over the limit, then someone floods the history with free mints.
+    const bobs = bob.account.address.toLowerCase();
+    page.state.active = bob;
+    await adapter.write({ kind: 'mint', to: bobs, amount: 11_000n * USD }, none);
+    await adapter.write({ kind: 'pay', from: bobs, to: payee, amount: 11_000n * USD }, none);
+    for (let i = 0; i < 101; i++) await token.write.mint([alice.account.address, BigInt(i + 1)]);
+    const r = await adapter.read(null);
+    assert.ok(r.ledger.every((a) => a.kind === 'mint'));
+    assert.deepEqual(r.senders.map((s) => s.address), [bobs], 'the auditor still finds the payer');
+    assert.equal(r.auditorView, 11_000n * USD);
+    assert.deepEqual(r.notShown, { actions: 3, senderDays: 0 });
+    assert.equal(r.ledger.length, 100);
+    assert.equal(r.ledger[0]!.index, 4);
+    assert.equal(r.ledger.at(-1)!.index, 103);
   });
 
   void it('never asks for a signature on another chain or for another account', async () => {
@@ -200,13 +200,23 @@ void describe('the live adapter behind the web page', async function () {
     assert.equal((await adapter.read(null)).ledger.length, 0);
   });
 
-  void it('reads the newest 100 movements only, and numbers them right', async () => {
-    const { adapter, token } = page;
-    for (let i = 0; i < 103; i++) await token.write.mint([alice.account.address, BigInt(i + 1)]);
-    const r = await adapter.read(null);
-    assert.equal(r.ledger.length, 100);
-    assert.equal(r.ledger[0]!.index, 4);
-    assert.equal(r.ledger.at(-1)!.index, 103);
+  // The day test comes last, because the local chain cannot go back.
+  void it('keeps an earlier day readable after the day changes', async (t) => {
+    const { adapter, state } = page;
+    await adapter.write({ kind: 'mint', to: me, amount: 30_000n * USD }, none);
+    await adapter.write({ kind: 'pay', from: me, to: payee, amount: 11_000n * USD }, none);
+    await provider.request({ method: 'evm_increaseTime', params: [DAY] });
+    mock.timers.enable({ apis: ['Date'], now: Date.now() + DAY * 1000 });
+    t.after(() => mock.timers.reset());
+    await provider.request({ method: 'evm_mine', params: [] });
+    const today = await adapter.read(session(alice));
+    assert.equal(today.payer!.total, 0n);
+    assert.equal(today.auditorView, 0n);
+    assert.equal(today.firstDay, today.today - 1);
+    const before = await adapter.read(session(alice), undefined, today.today - 1);
+    assert.equal(before.payer!.total, 11_000n * USD);
+    assert.equal(before.auditorView, 11_000n * USD);
+    assert.equal(state.permits, 1, 'the old permit has expired, so the wallet signs a new one');
   });
 });
 

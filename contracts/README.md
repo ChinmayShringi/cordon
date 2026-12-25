@@ -34,7 +34,7 @@ the tests pass with 0.14.9.
 
 ## Deploy to BSC testnet
 
-Use a new wallet that holds nothing but free test BNB. Deploying takes about 2.3 million gas, and a payment about 1.6 million.
+Use a new wallet that holds nothing but free test BNB. Deploying takes about 2.4 million gas, and a payment about 1.6 million.
 
 ```bash
 npx hardhat keystore set BSC_TESTNET_PRIVATE_KEY   # asks for the key, keeps it encrypted outside this folder
@@ -81,5 +81,7 @@ less, but the sender's total would then be the payment's own handle, which the p
 - Only transfers of this token are counted. Payments in any other token, including Zama's cUSDCMock, are not.
 - The open faucet and burn are for tests. Together they could move value without being counted.
 - Nothing is deployed. A BSC testnet deployment needs the user's wallet.
+- `recentSenderDays` is the auditor's work list: every sender and day with a counted payment, once. Free mints
+  cannot push a payer out of it. Someone with many wallets can still make it long, at the price of a payment each.
 - The contract stores every movement in a list, because public servers refuse searches through old events.
   The list grows without end, which is fine for a demo and too costly for a real token.

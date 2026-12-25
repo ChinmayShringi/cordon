@@ -25,6 +25,15 @@ export const TOKEN_ABI = [
       },
     ],
   },
+  {
+    ...view,
+    name: "recentSenderDays",
+    inputs: [{ name: "count", type: "uint256" }],
+    outputs: [
+      { name: "total", type: "uint256" },
+      { name: "pairs", type: "tuple[]", components: [{ ...address, name: "sender" }, { ...uint64, name: "day" }] },
+    ],
+  },
   { ...write, name: "mint", inputs: [{ ...address, name: "to" }, { ...uint64, name: "amount" }], outputs: [] },
   { ...write, name: "burn", inputs: [{ ...uint64, name: "amount" }], outputs: [] },
   {

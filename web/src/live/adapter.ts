@@ -27,7 +27,7 @@ export type LiveParts = {
 
 const ZERO = "0x0000000000000000000000000000000000000000";
 const HISTORY = 100n;
-const MAX_SENDERS = 12;
+const SENDER_DAYS = 500n;
 const NOBODY: Account = { name: "No sender yet", address: ZERO };
 
 const same = (a: Address, b: Address) => a.toLowerCase() === b.toLowerCase();
@@ -40,10 +40,12 @@ function toAction(entry: Entry, index: number): PublicAction & { handle: Hex } {
   return { index, kind, counted: kind === "payment", from, to, day: Number(entry.day), handle: entry.amount };
 }
 
+type SenderDay = { sender: Address; day: bigint };
+
 /** The connected account first, then everyone who paid, newest first. */
-function sendersOf(ledger: readonly PublicAction[], own: Address | undefined): Account[] {
-  const payers = [...ledger].reverse().filter((a) => a.counted && a.from !== own).map((a) => a.from);
-  const others = [...new Set(payers)].slice(0, MAX_SENDERS).map((address) => ({ name: short(address), address }));
+function sendersOf(pairs: readonly SenderDay[], own: Address | undefined): Account[] {
+  const payers = [...pairs].reverse().map((p) => p.sender.toLowerCase()).filter((a) => a !== own);
+  const others = [...new Set(payers)].map((address) => ({ name: short(address), address }));
   const all = own ? [{ name: "You", address: own }, ...others] : others;
   return all.length > 0 ? all : [NOBODY];
 }
@@ -75,21 +77,22 @@ export function createLiveAdapter(parts: LiveParts): ChainAdapter {
 
   async function read(session: Session, wanted?: Address, wantedDay?: number): Promise<Reading> {
     const own = session?.role === "wallet" ? session.account.toLowerCase() : undefined;
-    const [[count, entries], today, dailyLimit] = await Promise.all([
+    const [[count, entries], [pairCount, pairs], today, dailyLimit] = await Promise.all([
       parts.view("recentEntries", [HISTORY]) as Promise<[bigint, Entry[]]>,
+      parts.view("recentSenderDays", [SENDER_DAYS]) as Promise<[bigint, SenderDay[]]>,
       parts.view("currentDay").then(Number),
       parts.view("dailyLimit") as Promise<bigint>,
     ]);
     const firstIndex = Number(count) - entries.length + 1;
     const actions = entries.map((entry, i) => toAction(entry, firstIndex + i));
-    const senders = sendersOf(actions, own);
+    const senders = sendersOf(pairs, own);
     const sender = wanted?.toLowerCase() ?? senders[0]!.address;
     const day = wantedDay ?? today;
     const [auditorView] = await parts.readAsAuditor([await parts.view("auditorView", [sender, BigInt(day)])]);
     return {
       sender,
       day,
-      firstDay: actions[0]?.day ?? today,
+      firstDay: Math.min(today, actions[0]?.day ?? today, Number(pairs[0]?.day ?? today)),
       today,
       dailyLimit,
       senders,
@@ -97,6 +100,7 @@ export function createLiveAdapter(parts: LiveParts): ChainAdapter {
       ledger: actions.map(({ handle: _handle, ...action }) => action),
       payer: own === sender ? await readPayer(sender, day, actions) : null,
       auditorView: auditorView!,
+      notShown: { actions: Number(count) - entries.length, senderDays: Number(pairCount) - pairs.length },
     };
   }
 

@@ -42,6 +42,12 @@ contract ThresholdToken is ERC7984, ZamaMultiChainConfig {
         euint64 amount; // the amount actually moved; only `from` and `to` may decrypt it
     }
 
+    /// @dev One line of the auditor's work list: this sender made a counted payment on this day.
+    struct SenderDay {
+        address sender;
+        uint64 day;
+    }
+
     /// @notice The account allowed to decrypt auditor views.
     address public immutable auditor;
     /// @notice The published daily limit, in token units. A total equal to the limit is not disclosed.
@@ -49,6 +55,7 @@ contract ThresholdToken is ERC7984, ZamaMultiChainConfig {
 
     mapping(address sender => mapping(uint64 day => DayBucket)) private _buckets;
     Entry[] private _entries;
+    SenderDay[] private _senderDays;
 
     /// @notice Emitted for every counted transfer. Carries no amount.
     event PaymentRecorded(address indexed sender, address indexed payee, uint64 indexed day, euint64 auditorView);
@@ -102,6 +109,17 @@ contract ThresholdToken is ERC7984, ZamaMultiChainConfig {
         }
     }
 
+    /// @notice The newest `count` sender and day pairs with a counted payment, each pair once, oldest first,
+    ///         and how many exist in total. Free mints and burns cannot push a payer out of this list.
+    function recentSenderDays(uint256 count) external view returns (uint256 total, SenderDay[] memory pairs) {
+        total = _senderDays.length;
+        if (count > total) count = total;
+        pairs = new SenderDay[](count);
+        for (uint256 i = 0; i < count; ++i) {
+            pairs[i] = _senderDays[total - count + i];
+        }
+    }
+
     /// @dev Moves the tokens, then counts the amount actually moved when both sides are accounts.
     function _update(address from, address to, euint64 amount) internal override returns (euint64 transferred) {
         transferred = super._update(from, to, amount);
@@ -117,7 +135,9 @@ contract ThresholdToken is ERC7984, ZamaMultiChainConfig {
 
         // Start from an encrypted 0, not an empty handle. Otherwise saturatingAdd returns `amount`
         // itself, and the payee, who may decrypt that handle, could read the sender's total.
-        euint64 previous = FHE.isInitialized(b.total) ? b.total : FHE.asEuint64(0);
+        bool first = !FHE.isInitialized(b.total);
+        if (first) _senderDays.push(SenderDay({sender: sender, day: today}));
+        euint64 previous = first ? FHE.asEuint64(0) : b.total;
         euint64 total = FHESafeMath.saturatingAdd(previous, amount);
         ebool overLimit = FHE.gt(total, dailyLimit);
         euint64 view_ = FHE.select(overLimit, total, FHE.asEuint64(0));
