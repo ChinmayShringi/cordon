@@ -13,8 +13,8 @@ import {FHE, ebool, euint64} from "@fhevm/solidity/lib/FHE.sol";
 ///         once the sender passes the limit.
 /// @dev Counting lives in `_update`, which every ERC-7984 transfer path goes through
 ///      (`confidentialTransfer`, `confidentialTransferFrom`, and the `AndCall` variants), so a plain
-///      transfer to the payee is counted like any other. Only transfers between two accounts count:
-///      mints (`from == 0`) and burns (`to == 0`) do not. The amount counted is the amount actually
+///      transfer to the payee is counted like any other. Only transfers between two different accounts
+///      count: mints (`from == 0`), burns (`to == 0`) and transfers to oneself do not. The amount counted is the amount actually
 ///      moved, which is 0 when the sender lacks the balance.
 ///
 ///      Totals are stored per sender and per day, so an earlier day stays readable after later
@@ -46,7 +46,7 @@ contract ThresholdToken is ERC7984, ZamaMultiChainConfig {
 
     error InvalidConfig();
 
-    constructor(address auditor_, uint64 dailyLimit_) ERC7984("Confidential USDC (Mock)", "cUSDCMock", "") {
+    constructor(address auditor_, uint64 dailyLimit_) ERC7984("Threshold Mock USD", "tmUSD", "") {
         if (auditor_ == address(0)) revert InvalidConfig();
         auditor = auditor_;
         dailyLimit = dailyLimit_;
@@ -84,7 +84,7 @@ contract ThresholdToken is ERC7984, ZamaMultiChainConfig {
     /// @dev Moves the tokens, then counts the amount actually moved when both sides are accounts.
     function _update(address from, address to, euint64 amount) internal override returns (euint64 transferred) {
         transferred = super._update(from, to, amount);
-        if (from != address(0) && to != address(0)) {
+        if (from != address(0) && to != address(0) && from != to) {
             _record(from, to, transferred);
         }
     }
@@ -93,7 +93,10 @@ contract ThresholdToken is ERC7984, ZamaMultiChainConfig {
         uint64 today = currentDay();
         DayBucket storage b = _buckets[sender][today];
 
-        euint64 total = FHESafeMath.saturatingAdd(b.total, amount);
+        // Start from an encrypted 0, not an empty handle. Otherwise saturatingAdd returns `amount`
+        // itself, and the payee, who may decrypt that handle, could read the sender's total.
+        euint64 previous = FHE.isInitialized(b.total) ? b.total : FHE.asEuint64(0);
+        euint64 total = FHESafeMath.saturatingAdd(previous, amount);
         ebool overLimit = FHE.gt(total, dailyLimit);
         euint64 view_ = FHE.select(overLimit, total, FHE.asEuint64(0));
 

@@ -9,17 +9,17 @@
   "payments": [
     {
       "label": "alice payment 1: 4,000 USD (first counted transfer of the day for alice)",
-      "transactionHCU": 758096,
-      "depthHCU": 379000,
-      "gasUsed": "1234641",
+      "transactionHCU": 1127160,
+      "depthHCU": 748000,
+      "gasUsed": "1516949",
       "auditorView": "0",
-      "pctOfTxLimit": 3.79
+      "pctOfTxLimit": 5.64
     },
     {
       "label": "alice payment 2: 4,000 USD (running total 8,000)",
       "transactionHCU": 1127096,
       "depthHCU": 748000,
-      "gasUsed": "1491021",
+      "gasUsed": "1491257",
       "auditorView": "0",
       "pctOfTxLimit": 5.64
     },
@@ -27,7 +27,7 @@
       "label": "alice payment 3: 4,000 USD (running total 12,000, over limit)",
       "transactionHCU": 1127096,
       "depthHCU": 748000,
-      "gasUsed": "1530788",
+      "gasUsed": "1531012",
       "auditorView": "12000000000",
       "pctOfTxLimit": 5.64
     },
@@ -35,28 +35,28 @@
       "label": "alice payment 4: 4,000 USD (still over limit)",
       "transactionHCU": 1127096,
       "depthHCU": 748000,
-      "gasUsed": "1530812",
+      "gasUsed": "1531012",
       "auditorView": "16000000000",
       "pctOfTxLimit": 5.64
     },
     {
       "label": "bob payment 1: 9,000 USD (new sender, under limit)",
-      "transactionHCU": 758064,
-      "depthHCU": 379000,
-      "gasUsed": "1209093",
+      "transactionHCU": 1127128,
+      "depthHCU": 748000,
+      "gasUsed": "1535286",
       "auditorView": "0",
-      "pctOfTxLimit": 3.79
+      "pctOfTxLimit": 5.64
     },
     {
       "label": "bob payment 2: 1,500 USD (running total 10,500, over limit)",
       "transactionHCU": 1127096,
       "depthHCU": 748000,
-      "gasUsed": "1530776",
+      "gasUsed": "1531012",
       "auditorView": "10500000000",
       "pctOfTxLimit": 5.64
     }
   ],
-  "maxTransactionHCU": 1127096,
+  "maxTransactionHCU": 1127160,
   "maxDepthHCU": 748000,
   "allUnderLimits": true
 }

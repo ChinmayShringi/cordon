@@ -7,7 +7,7 @@ Threshold disclosure on Zama FHEVM, local mock only. Steps 1 and 2 of `../BRIEF.
 - `src/ThresholdToken.sol`: an ERC-7984 mock token that counts every transfer inside the token, in an
   override of `_update`. Every transfer path goes through `_update` (`confidentialTransfer`,
   `confidentialTransferFrom`, and the `AndCall` variants), so a plain transfer straight to the payee is
-  counted. Mints (`from == 0`) and burns (`to == 0`) are not counted. The amount counted is the amount
+  counted. Mints (`from == 0`), burns (`to == 0`) and transfers to oneself are not counted. The amount counted is the amount
   actually moved.
   Each sender has an encrypted running total per UTC day, stored per sender and per day, so an earlier
   day stays readable after later payments. The total saturates at `type(uint64).max` instead of
@@ -38,17 +38,18 @@ From `npx hardhat run scripts/measure-hcu.ts`, see `scripts/hcu-results.json`:
 
 | Payment | Transaction HCU | Depth HCU |
 |---|---|---|
-| alice 1: 4,000 USD (first counted transfer of the day) | 758,096 | 379,000 |
+| alice 1: 4,000 USD (first counted transfer of the day) | 1,127,160 | 748,000 |
 | alice 2: 8,000 USD | 1,127,096 | 748,000 |
 | alice 3: 12,000 USD (over limit) | 1,127,096 | 748,000 |
 | alice 4: 16,000 USD (still over) | 1,127,096 | 748,000 |
-| bob 1: 9,000 USD (first counted transfer of the day) | 758,064 | 379,000 |
+| bob 1: 9,000 USD (first counted transfer of the day) | 1,127,128 | 748,000 |
 | bob 2: 10,500 USD (over limit) | 1,127,096 | 748,000 |
 
-The first counted transfer of a sender's day costs less because `FHESafeMath.saturatingAdd` returns the
-payment amount directly when the day's total is still uninitialized. The maximum is 1,127,096 HCU,
-5.64% of the 20,000,000 transaction limit. The maximum depth is 748,000, against the 5,000,000 depth
-limit.
+The maximum is 1,127,160 HCU, 5.64% of the 20,000,000 transaction limit. The maximum
+depth is 748,000, against the 5,000,000 depth limit.
+
+The first transfer of a day starts from an encrypted 0. Starting from an empty handle would cost
+less, but the sender's total would then be the payment's own handle, which the payee may decrypt.
 
 ## Credits
 
@@ -63,5 +64,6 @@ limit.
 - A sender paying from unlinked wallets gets one bucket per wallet; unlinked wallets are not caught.
 - The day is a UTC calendar day bucket, not a rolling 24 hour window.
 - A refund from a payee back to a sender is itself a transfer, so it counts toward the payee's daily total.
-- Payments in other tokens, such as the underlying cUSDCMock itself, are not counted by this token.
+- Only transfers of this token are counted. Payments in any other token, including Zama's cUSDCMock, are not.
+- The open faucet and burn are for tests. Together they could move value without being counted.
 - Nothing is deployed. A BSC testnet deployment needs the user's wallet.

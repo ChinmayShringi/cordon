@@ -231,6 +231,24 @@ void describe('ThresholdToken', async function () {
     assert.equal(await auditorDecrypt(alice.account.address), 0n);
   });
 
+  void it('no payee can read the sender total, not even after the first payment of the day', async function () {
+    for (const payee of [carol, bob]) {
+      await pay(alice, payee.account.address, 4_000n * USD);
+      const total = await token.read.confidentialTotal([alice.account.address, await day()]);
+      await assert.rejects(
+        fhevm.helpers.decryptUint64({ euint64: total, contractAddress: token.address, userAddress: payee.account.address }),
+        NOT_AUTHORIZED,
+      );
+    }
+    assert.equal(await senderDecryptTotal(alice, alice.account.address), 8_000n * USD);
+  });
+
+  void it('a transfer to oneself is not a payment', async function () {
+    await pay(alice, alice.account.address, 11_000n * USD);
+    assert.equal(await token.read.auditorView([alice.account.address, await day()]), zeroHash);
+    assert.equal(await balance(alice.account.address), 1_000_000n * USD);
+  });
+
   void it('fix 2: the previous day stays readable after a payment on a later day', async function () {
     for (let i = 0; i < 3; i++) await pay(alice, carol.account.address, 4_000n * USD);
     const yesterday = await day();
