@@ -8,8 +8,6 @@ const DEMO = [4000n * USD, 4000n * USD, 4000n * USD];
 const WRITE_CONTROLS = ["demo-next", "pay-send", "mint", "burn", "self-transfer", "faucet-mint"];
 const FAUCET_AMOUNT = 20000n * USD;
 const ZERO = "0x0000000000000000000000000000000000000000";
-const LIVE_TITLE = "Cordon | Confidential Payments on BSC Testnet";
-const LIVE_DESCRIPTION = "Send encrypted test-dollar payments on BNB Smart Chain testnet with Zama FHE and verify auditor-only totals without exposing individual amounts.";
 const WAIT_ENCRYPTING = "Encrypting on Zama testnet (about 10 seconds)...";
 const WAIT_CONFIRMING = "Waiting for BSC testnet confirmation (usually 12 to 24 seconds)...";
 let adapter;
@@ -406,16 +404,6 @@ function renderMode() {
     $("reset").hidden = !adapter.reset;
     if (!live)
         return;
-    document.title = LIVE_TITLE;
-    for (const [selector, content] of [
-        ['meta[property="og:title"]', LIVE_TITLE],
-        ['meta[name="twitter:title"]', LIVE_TITLE],
-        ['meta[name="description"]', LIVE_DESCRIPTION],
-        ['meta[property="og:description"]', LIVE_DESCRIPTION],
-        ['meta[name="twitter:description"]', LIVE_DESCRIPTION],
-    ]) {
-        document.querySelector(selector).setAttribute("content", content);
-    }
     if (DEPLOYMENT.token) {
         $("token-link").hidden = false;
         $("token-link").append("Token ", scanLink("address", DEPLOYMENT.token));

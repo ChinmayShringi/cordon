@@ -454,8 +454,8 @@ test("the gauge track has an opaque background, not a transparent one", async ()
 });
 
 // Cordon product name, metadata, and the step 3 auditor text contrast.
-const TITLE = "Cordon: Sealed until the daily limit is passed (testnet mock)";
-const DESCRIPTION = "Cordon is a local testnet mock on BNB Chain where payment amounts stay encrypted until a sender passes a published daily limit. Test token, no real funds.";
+const TITLE = "Cordon | Confidential Payments on BSC Testnet";
+const DESCRIPTION = "Send encrypted test-dollar payments on BNB Smart Chain testnet with Zama FHE and verify auditor-only totals without exposing individual amounts.";
 
 function luminance(rgb) {
   const [r, g, b] = rgb.map((v) => {

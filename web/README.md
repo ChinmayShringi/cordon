@@ -81,8 +81,7 @@ To go live after the deployment (see `../contracts/README.md`):
 
 1. Put the token address into `src/deployment.ts`.
 2. Run `npm run build` and `npm run build:live`. The second one writes `live/` (5.8 MB, not in git).
-3. The page sets the live title and share tags itself. Link preview crawlers do not run scripts, so before
-   hosting, also copy the live values from `src/app.ts` into the tags in `index.html`.
+3. The title and share tags are static in `index.html`, so link preview crawlers see them without JavaScript.
 
 `?stand-in` still opens the rehearsal page. `npm run check:live` checks the types.
 
