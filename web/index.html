@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Threshold disclosure explorer (testnet mock)</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#views">Skip to the three views</a>
+
+  <div class="labels" role="note" aria-label="Network and token labels">
+    <span class="label label-testnet">TESTNET ONLY</span>
+    <span class="label label-mock">MOCK TOKEN tmUSD</span>
+    <span class="label label-local">Local mock client, nothing deployed, no real funds</span>
+  </div>
+
+  <header class="masthead">
+    <p class="kicker">BNB Chain privacy, Zama track</p>
+    <h1>Sealed until the daily limit is passed</h1>
+    <p class="lede">Payment amounts stay encrypted. Each sender has a running total per UTC day. The auditor reads 0 while that total is at or under the published limit of <strong>10,000 tmUSD</strong>, and reads the real total once the sender passes it.</p>
+  </header>
+
+  <section class="demo" aria-labelledby="demo-title">
+    <div class="demo-head">
+      <h2 id="demo-title">Demo: 12,000 split into three payments of 4,000</h2>
+      <p>Alice pays Carol three times. Watch the auditor column.</p>
+    </div>
+    <ol id="steps" class="steps">
+      <li data-done="no"><span class="step-n">1</span><span class="step-amt">4,000</span><span class="step-total">total 4,000</span><span class="step-view">auditor sees ?</span></li>
+      <li data-done="no"><span class="step-n">2</span><span class="step-amt">4,000</span><span class="step-total">total 8,000</span><span class="step-view">auditor sees ?</span></li>
+      <li data-done="no" class="step-reveal"><span class="step-n">3</span><span class="step-amt">4,000</span><span class="step-total">total 12,000</span><span class="step-view">auditor sees ?</span></li>
+    </ol>
+    <div class="controls">
+      <button id="demo-next" class="primary" type="button">Send demo payment 1 of 3 (4,000)</button>
+      <button id="reset" type="button">Reset demo</button>
+    </div>
+    <details class="more">
+      <summary>Other actions: custom payment, mint, burn, self-transfer, next day</summary>
+      <div class="more-grid">
+        <label class="field">Sender
+          <select id="sender-select"></select>
+        </label>
+        <form id="pay-form" class="field">
+          <label for="pay-amount">Pay amount (tmUSD)</label>
+          <span class="inline">
+            <input id="pay-amount" type="number" min="0.000001" step="any" value="1000" inputmode="decimal">
+            <button type="submit">Send payment</button>
+          </span>
+        </form>
+        <div class="field">
+          <span>Not counted by the contract</span>
+          <span class="inline">
+            <button id="mint" type="button">Mint 1,000</button>
+            <button id="burn" type="button">Burn 1,000</button>
+            <button id="self-transfer" type="button">Self-transfer 1,000</button>
+          </span>
+        </div>
+        <div class="field">
+          <span>UTC day bucket</span>
+          <button id="next-day" type="button">Move to next UTC day</button>
+        </div>
+      </div>
+    </details>
+    <p class="motion-note">Reduced motion is on. Changes appear at once, with no animation.</p>
+    <p id="live-status" class="status" role="status" aria-live="polite">No payments yet.</p>
+  </section>
+
+  <div class="daybar">
+    <span>Viewing day <strong id="day-label"></strong></span>
+    <span class="inline">
+      <button id="day-prev" type="button">Earlier day</button>
+      <button id="day-next" type="button">Later day</button>
+    </span>
+  </div>
+
+  <main id="views" class="views" tabindex="-1">
+    <section class="view view-public" aria-labelledby="public-title">
+      <header class="view-head">
+        <p class="who">Anyone</p>
+        <h2 id="public-title">Public explorer</h2>
+        <p class="sees">Sees who paid whom, and when. Never the amount.</p>
+      </header>
+      <p class="meta"><span id="explorer-count">0 counted payments</span></p>
+      <p id="explorer-empty" class="empty">No activity yet.</p>
+      <ol id="explorer-list" class="rows" aria-label="Public activity, newest first"></ol>
+    </section>
+
+    <section class="view view-payer" aria-labelledby="payer-title">
+      <header class="view-head">
+        <p class="who">The sender</p>
+        <h2 id="payer-title">Payer: <span id="payer-name">Alice</span></h2>
+        <p class="sees">Sees their own amounts and their own daily total.</p>
+      </header>
+      <dl class="figures">
+        <div><dt>Daily total</dt><dd id="payer-total">0</dd></div>
+        <div><dt>Balance</dt><dd id="payer-balance">0</dd></div>
+      </dl>
+      <p id="payer-total-note" class="meta"></p>
+      <div class="gauge-wrap">
+        <div id="payer-gauge" class="gauge" data-visible="yes" aria-hidden="true"><span class="gauge-fill"></span><span class="gauge-limit"><span>limit 10,000</span></span></div>
+        <p class="gauge-caption">Daily total against the limit</p>
+      </div>
+      <p id="payer-empty" class="empty">No activity for this sender on this day.</p>
+      <ol id="payer-list" class="rows" aria-label="This sender's activity, newest first"></ol>
+    </section>
+
+    <section class="view view-auditor" aria-labelledby="auditor-title">
+      <header class="view-head">
+        <p class="who">The auditor</p>
+        <h2 id="auditor-title">Auditor</h2>
+        <p class="sees">Reads 0 until <span id="auditor-sender">Alice</span>'s daily total passes the limit.</p>
+      </header>
+      <div id="auditor-panel" class="auditor-panel" data-state="sealed">
+        <span id="auditor-stamp" class="stamp">Sealed</span>
+        <p class="auditor-label">Auditor view</p>
+        <p id="auditor-value" class="auditor-value">0</p>
+        <p id="auditor-note" class="auditor-note"></p>
+      </div>
+      <p class="meta">Counted payments from this sender today: <span id="auditor-count">0</span></p>
+      <div class="gauge-wrap">
+        <div id="auditor-gauge" class="gauge" data-visible="no" aria-hidden="true"><span class="gauge-fill"></span><span class="gauge-limit"><span>limit 10,000</span></span></div>
+        <p class="gauge-caption">What the auditor can read</p>
+      </div>
+    </section>
+  </main>
+
+  <section class="facts" aria-labelledby="facts-title">
+    <h2 id="facts-title">Measured on the local mock</h2>
+    <dl class="fact-grid">
+      <div><dt>Compute units per payment, maximum</dt><dd>1,127,160 HCU</dd></div>
+      <div><dt>Share of the 20,000,000 transaction limit</dt><dd>5.64%</dd></div>
+      <div><dt>Maximum depth</dt><dd>748,000 of 5,000,000</dd></div>
+    </dl>
+    <p class="source">From <code>contracts/scripts/hcu-results.json</code>, written by <code>npx hardhat run scripts/measure-hcu.ts</code>. The mock client on this page does not measure compute units.</p>
+  </section>
+
+  <section class="limits" aria-labelledby="limits-title">
+    <h2 id="limits-title">Limits, stated openly</h2>
+    <ul>
+      <li>Sender and payee addresses and payment timing stay public.</li>
+      <li>A sender who pays from unlinked wallets gets one daily bucket per wallet. Unlinked wallets are not caught.</li>
+      <li>The day is a UTC calendar day bucket, not a rolling 24 hour window.</li>
+      <li>Mints, burns and transfers to oneself are not counted as payments.</li>
+      <li>The running daily total saturates at uint64 max (18,446,744,073,709.551615 tmUSD) and never wraps to 0.</li>
+      <li>Mock token only, testnet only. Nothing is deployed. A BSC testnet deployment needs the user's wallet.</li>
+    </ul>
+  </section>
+</body>
+</html>

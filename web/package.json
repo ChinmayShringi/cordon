@@ -1,0 +1,11 @@
+{
+  "name": "hack-bnb-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8770",
+    "build": "../contracts/node_modules/.bin/tsc --ignoreConfig src/app.ts src/mock-client.ts --module es2022 --target es2022 --lib es2022,dom,dom.iterable --moduleResolution bundler --strict --outDir . --rootDir src",
+    "test": "node --test test/client.test.mjs test/browser.test.mjs",
+    "screenshots": "SCREENSHOTS=1 node --test test/client.test.mjs test/browser.test.mjs"
+  }
+}
