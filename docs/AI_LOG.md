@@ -11,3 +11,4 @@
 | 2026-12-24 | Claude | Reviewed the layout and fixed two places where Mac fonts made the page too wide or too tall |
 | 2026-12-24 | Grok Bot | New look for the payment page, from `docs/tasks/cordon-minimalist-ui.md` |
 | 2026-12-24 | Claude Code | Reviewed the new look on macOS, and found the missing gauge background and the low-contrast text that Grok Bot then fixed |
+| 2026-12-24 | Grok Bot | Showed the name Cordon on the page, from `docs/tasks/bnb-cordon-name.md`. The name was chosen by Taste Studio, part of Grok Bot |
