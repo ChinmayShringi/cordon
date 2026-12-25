@@ -272,6 +272,8 @@ code { font-family: var(--mono); font-size: 0.9em; }
   .more { margin: 2px 0; padding-top: 2px; }
   .more summary { min-height: 36px; }
   .status { margin-top: 2px; }
+  /* Shares the status row, so reduced motion does not push the auditor panel down. */
+  .motion-note { float: right; margin: 2px 0 0 16px; }
   .daybar { margin-top: 6px; }
   .daybar button { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
   .views { margin-top: 6px; }
@@ -320,7 +322,10 @@ code { font-family: var(--mono); font-size: 0.9em; }
   .labels { font-size: 11px; gap: 6px; }
   .label { padding: 2px 5px; }
   .controls { flex-wrap: nowrap; }
-  .controls button { font-size: 15px; white-space: nowrap; }
+  .controls button { font-size: 15px; }
+  /* Fonts differ between computers, so the long label may wrap instead of widening the page. */
+  .controls .primary { flex: 1 1 0; min-width: 0; }
+  #reset { white-space: nowrap; }
   .more summary { min-height: 32px; }
   .auditor-panel { padding: 8px 12px; }
   .auditor-note { margin-top: 4px; font-size: 15px; }

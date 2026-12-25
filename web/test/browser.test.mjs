@@ -158,7 +158,13 @@ for (const { name, width } of widths) {
       const [pub, payer, aud] = boxes;
       assert.ok(aud.y < pub.y && pub.y < payer.y, JSON.stringify(boxes));
     }
-    const size = await evaluate("({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth })");
+    const size = await evaluate(`(() => {
+      const client = document.documentElement.clientWidth;
+      const tooWide = [...document.querySelectorAll("body *")]
+        .map((e) => ({ what: e.tagName + (e.id && "#" + e.id), right: e.getBoundingClientRect().right }))
+        .filter((e) => e.right > client + 0.5);
+      return { scroll: document.documentElement.scrollWidth, client, tooWide };
+    })()`);
     assert.ok(size.scroll <= size.client, JSON.stringify(size));
     assert.equal(await auditor(), "0");
     await shot(`${name}-default.png`);
