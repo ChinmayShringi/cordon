@@ -430,3 +430,14 @@ for (const { name, width, height } of [
     assert.deepEqual(exposed, [], "text sits directly on the ruled paper");
   });
 }
+
+test("the gauge track has an opaque background, not a transparent one", async () => {
+  await open({ width: 1280, height: 720 });
+  const backgrounds = await evaluate("[...document.querySelectorAll('.gauge')].map((g) => getComputedStyle(g).backgroundColor)");
+  assert.equal(backgrounds.length, 2);
+  for (const bg of backgrounds) {
+    assert.notEqual(bg, "rgba(0, 0, 0, 0)", "gauge background is transparent");
+    assert.notEqual(bg, "transparent", "gauge background is transparent");
+  }
+  assert.deepEqual(backgrounds, ["rgb(244, 244, 245)", "rgb(244, 244, 245)"]);
+});
