@@ -6,7 +6,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const DEMO = [4_000n * USD, 4_000n * USD, 4_000n * USD];
 
 let client: MockClient;
-let demoStep = 0;
+/** What the payer and the auditor could read right after each demo payment. */
+let demoResults: { total: bigint; view: bigint; disclosed: boolean }[] = [];
 let viewedDay = 0;
 let firstDay = 0;
 let sender: string = ACCOUNTS.alice.address;
@@ -129,13 +130,16 @@ function drawGauge(id: string, value: bigint, visible: boolean) {
 function renderSteps() {
   const steps = document.querySelectorAll<HTMLElement>("#steps li");
   steps.forEach((s, i) => {
-    s.dataset.done = i < demoStep ? "yes" : "no";
-    const view = s.querySelector(".step-view")!;
-    view.textContent = i < demoStep ? (i < 2 ? "auditor sees 0" : "auditor sees 12,000") : "auditor sees ?";
+    const result = demoResults[i];
+    const planned = DEMO.slice(0, i + 1).reduce((sum, amount) => sum + amount, 0n);
+    s.dataset.done = result ? "yes" : "no";
+    s.classList.toggle("step-reveal", result?.disclosed ?? false);
+    s.querySelector(".step-total")!.textContent = "total " + formatUsd(result ? result.total : planned);
+    s.querySelector(".step-view")!.textContent = "auditor sees " + (result ? formatUsd(result.view) : "?");
   });
   const next = $<HTMLButtonElement>("demo-next");
-  if (demoStep < DEMO.length) {
-    next.textContent = "Send demo payment " + (demoStep + 1) + " of 3 (4,000)";
+  if (demoResults.length < DEMO.length) {
+    next.textContent = "Send demo payment " + (demoResults.length + 1) + " of 3 (4,000)";
     next.removeAttribute("aria-disabled");
   } else {
     next.textContent = "All three demo payments sent";
@@ -175,17 +179,19 @@ function auditorSays(): string {
 
 function setup() {
   client = createMockClient();
-  demoStep = 0;
+  demoResults = [];
   viewedDay = client.currentDay();
   firstDay = viewedDay;
   sender = ($("sender-select") as HTMLSelectElement).value || ACCOUNTS.alice.address;
   render();
 }
 
+/** Reads the digits themselves, because large amounts lose their last decimals as a number. */
 function parseAmount(input: HTMLInputElement): bigint | null {
-  const n = Number(input.value);
-  if (!Number.isFinite(n) || n <= 0) return null;
-  return BigInt(Math.round(n * 1_000_000));
+  const match = /^(\d*)(?:\.(\d{1,6})0*)?$/.exec(input.value.trim());
+  if (!match) return null;
+  const units = BigInt(match[1] || "0") * USD + BigInt((match[2] ?? "").padEnd(6, "0"));
+  return units > 0n && units <= U64_MAX ? units : null;
 }
 
 function payeeOf(from: string): string {
@@ -203,18 +209,20 @@ window.addEventListener("DOMContentLoaded", () => {
   setup();
 
   $("demo-next").addEventListener("click", () => {
-    if (demoStep >= DEMO.length) return;
+    const amount = DEMO[demoResults.length];
+    if (amount === undefined) return;
     sender = ACCOUNTS.alice.address;
     select.value = sender;
-    client.transfer(ACCOUNTS.alice.address, ACCOUNTS.carol.address, DEMO[demoStep]);
-    demoStep += 1;
-    afterAction("Demo payment " + demoStep + ": Alice paid Carol 4,000. " + auditorSays());
+    client.transfer(ACCOUNTS.alice.address, ACCOUNTS.carol.address, amount);
+    const { view, disclosed } = client.auditorView(sender);
+    demoResults = [...demoResults, { total: client.payerView(sender).total, view, disclosed }];
+    afterAction("Demo payment " + demoResults.length + ": Alice paid Carol 4,000. " + auditorSays());
   });
 
   $("pay-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const amount = parseAmount($<HTMLInputElement>("pay-amount"));
-    if (amount === null) return announce("Enter an amount above 0.");
+    if (amount === null) return announce("Enter an amount above 0, with at most 6 decimals, up to " + formatUsd(U64_MAX) + ".");
     const r = client.transfer(sender, payeeOf(sender), amount);
     afterAction(
       nameOf(sender) + " paid " + nameOf(payeeOf(sender)) + " " + formatUsd(r.moved) + ". " + auditorSays(),

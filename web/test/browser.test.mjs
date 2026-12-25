@@ -253,3 +253,41 @@ for (const { name, width } of widths) {
     assert.notEqual(d, "0s");
   });
 }
+
+const steps = () =>
+  evaluate("[...document.querySelectorAll('#steps li')].map((li) => li.querySelector('.step-total').textContent + ', ' + li.querySelector('.step-view').textContent)");
+const payCustom = (amount) =>
+  evaluate(`(() => { document.getElementById('pay-amount').value = '${amount}'; document.getElementById('pay-form').requestSubmit(); })()`);
+const status = () => evaluate("document.getElementById('live-status').textContent");
+
+test("the demo steps show what the auditor really read, also after another payment", async () => {
+  await open({ width: 1280 });
+  await payCustom("5000");
+  await demoPayments(3);
+  assert.deepEqual(await steps(), [
+    "total 9,000, auditor sees 0",
+    "total 13,000, auditor sees 13,000",
+    "total 17,000, auditor sees 17,000",
+  ]);
+  assert.equal(await auditor(), "17,000");
+  await click("reset");
+  assert.deepEqual(await steps(), [
+    "total 4,000, auditor sees ?",
+    "total 8,000, auditor sees ?",
+    "total 12,000, auditor sees ?",
+  ]);
+});
+
+test("a custom amount is used exactly, and one that cannot be used is refused with a reason", async () => {
+  await open({ width: 1280 });
+  await payCustom("123456.654321");
+  assert.match(await status(), /paid Carol 123,456\.654321\./);
+  for (const amount of ["99999999999999999999", "1e30", "0.0000001", "0", ""]) {
+    await payCustom("1");
+    await evaluate("window.pageErrors = 0; addEventListener('error', () => { window.pageErrors += 1; })");
+    await evaluate("document.getElementById('pay-form').noValidate = true");
+    await payCustom(amount);
+    assert.match(await status(), /^Enter an amount/, `amount "${amount}"`);
+    assert.equal(await evaluate("window.pageErrors"), 0, `amount "${amount}"`);
+  }
+});

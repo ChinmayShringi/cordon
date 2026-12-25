@@ -30,7 +30,7 @@
     <ol id="steps" class="steps">
       <li data-done="no"><span class="step-n">1</span><span class="step-amt">4,000</span><span class="step-total">total 4,000</span><span class="step-view">auditor sees ?</span></li>
       <li data-done="no"><span class="step-n">2</span><span class="step-amt">4,000</span><span class="step-total">total 8,000</span><span class="step-view">auditor sees ?</span></li>
-      <li data-done="no" class="step-reveal"><span class="step-n">3</span><span class="step-amt">4,000</span><span class="step-total">total 12,000</span><span class="step-view">auditor sees ?</span></li>
+      <li data-done="no"><span class="step-n">3</span><span class="step-amt">4,000</span><span class="step-total">total 12,000</span><span class="step-view">auditor sees ?</span></li>
     </ol>
     <div class="controls">
       <button id="demo-next" class="primary" type="button">Send demo payment 1 of 3 (4,000)</button>
@@ -144,7 +144,7 @@
       <li>The day is a UTC calendar day bucket, not a rolling 24 hour window.</li>
       <li>Mints, burns and transfers to oneself are not counted as payments.</li>
       <li>The running daily total saturates at uint64 max (18,446,744,073,709.551615 tmUSD) and never wraps to 0.</li>
-      <li>Mock token only, testnet only. Nothing is deployed. A BSC testnet deployment needs the user's wallet.</li>
+      <li>Mock token only, testnet only. Nothing is deployed.</li>
     </ul>
   </section>
 </body>
