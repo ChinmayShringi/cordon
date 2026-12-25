@@ -1,0 +1,62 @@
+{
+  "network": "local FHEVM mock (Hardhat in-process, chain id 31337)",
+  "paymentPath": "ThresholdToken.confidentialTransfer straight from sender to payee; counting happens inside the token",
+  "limits": {
+    "transactionHCU": 20000000,
+    "depthHCU": 5000000
+  },
+  "dailyLimitUnits": "10000000000",
+  "payments": [
+    {
+      "label": "alice payment 1: 4,000 USD (first counted transfer of the day for alice)",
+      "transactionHCU": 758096,
+      "depthHCU": 379000,
+      "gasUsed": "1234641",
+      "auditorView": "0",
+      "pctOfTxLimit": 3.79
+    },
+    {
+      "label": "alice payment 2: 4,000 USD (running total 8,000)",
+      "transactionHCU": 1127096,
+      "depthHCU": 748000,
+      "gasUsed": "1491021",
+      "auditorView": "0",
+      "pctOfTxLimit": 5.64
+    },
+    {
+      "label": "alice payment 3: 4,000 USD (running total 12,000, over limit)",
+      "transactionHCU": 1127096,
+      "depthHCU": 748000,
+      "gasUsed": "1530788",
+      "auditorView": "12000000000",
+      "pctOfTxLimit": 5.64
+    },
+    {
+      "label": "alice payment 4: 4,000 USD (still over limit)",
+      "transactionHCU": 1127096,
+      "depthHCU": 748000,
+      "gasUsed": "1530812",
+      "auditorView": "16000000000",
+      "pctOfTxLimit": 5.64
+    },
+    {
+      "label": "bob payment 1: 9,000 USD (new sender, under limit)",
+      "transactionHCU": 758064,
+      "depthHCU": 379000,
+      "gasUsed": "1209093",
+      "auditorView": "0",
+      "pctOfTxLimit": 3.79
+    },
+    {
+      "label": "bob payment 2: 1,500 USD (running total 10,500, over limit)",
+      "transactionHCU": 1127096,
+      "depthHCU": 748000,
+      "gasUsed": "1530776",
+      "auditorView": "10500000000",
+      "pctOfTxLimit": 5.64
+    }
+  ],
+  "maxTransactionHCU": 1127096,
+  "maxDepthHCU": 748000,
+  "allUnderLimits": true
+}
