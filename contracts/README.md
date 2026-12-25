@@ -1,6 +1,6 @@
 # contracts
 
-Threshold disclosure on Zama FHEVM, local mock only. Steps 1 and 2 of `../BRIEF.md`.
+Threshold disclosure on Zama FHEVM, tested on the local mock.
 
 ## What is here
 

@@ -1,6 +1,6 @@
 # web: threshold disclosure explorer
 
-Build step 3 of `../BRIEF.md`. A static TypeScript page with three views side by side: the public
+A static TypeScript page with three views side by side: the public
 explorer, the payer, and the auditor. It reaches the chain only through a chain adapter. Today that is
 the **local stand-in** over a mock contract client: no contract is deployed and nothing is sent to any
 chain. Every value on the page is mock data, and the page says so with the "Local stand-in",
