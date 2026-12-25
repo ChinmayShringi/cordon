@@ -12,3 +12,4 @@
 | 2026-12-24 | Grok Bot | New look for the payment page, from `docs/tasks/cordon-minimalist-ui.md` |
 | 2026-12-24 | Claude Code | Reviewed the new look on macOS, and found the missing gauge background and the low-contrast text that Grok Bot then fixed |
 | 2026-12-24 | Grok Bot | Showed the name Cordon on the page, from `docs/tasks/bnb-cordon-name.md`. The name was chosen by Taste Studio, part of Grok Bot |
+| 2026-12-25 | Grok Bot | Wallet, network and transaction states behind one chain interface, from `docs/tasks/bnb-chain-ui.md`; reviewed and tested by Claude before merging |
