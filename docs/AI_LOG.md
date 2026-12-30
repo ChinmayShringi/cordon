@@ -15,3 +15,4 @@
 | 2026-12-25 | Grok Bot | Wallet, network and transaction states behind one chain interface, from `docs/tasks/bnb-chain-ui.md`; reviewed and tested by Claude before merging |
 | 2026-12-25 | Claude Code | The live chain client in `web/src/live/`, its tests against the real contract, the payment list in the contract, and the deploy script |
 | 2026-12-29 | Grok Bot | `scripts/go-live.mjs` and its tests, from `docs/tasks/bnb-golive.md`; reviewed by Claude Code, which ran every suite before and after the switch on a throwaway copy |
+| 2026-12-30 | Grok Bot | Scripts and tests that also run where `STATUS.md` is left out, and free ports for the page tests; reviewed by Claude Code, which ran both kinds of clone at the same time |
