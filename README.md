@@ -50,7 +50,7 @@ Send the three demo payments of 4,000. The limit is 10,000. The auditor reads 0,
 
 ```bash
 cd contracts && npm install --legacy-peer-deps && npx hardhat test    # 32 tests
-cd web && npm test                                                    # 80 tests, needs Chrome
+cd web && npm test                                                    # 81 tests, needs Chrome
 ```
 
 The contract tests cover the limit itself, split payments, a change of day, two senders, and who may

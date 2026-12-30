@@ -1,6 +1,11 @@
 // Unit tests for the UI state machine, the wallet helper and the stand-in adapter. Run from web/.
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { INITIAL, canWrite, describe as notice, transition } from "../ui-state.js";
 import { connectWallet, switchToBscTestnet, watchWallet } from "../wallet.js";
 import { createStandInAdapter } from "../stand-in.js";
@@ -176,4 +181,44 @@ test("stand-in adapter: a chosen stage fails once, writes nothing, then works", 
 test("the page runs on the stand-in until a token address is set, and always with ?stand-in", async () => {
   assert.equal((await createChainAdapter("?stand-in")).mode, "stand-in");
   if (DEPLOYMENT.token === null) assert.equal((await createChainAdapter("")).mode, "stand-in");
+});
+
+test("after go-live on a temp copy, the quick page suite still passes and ?stand-in stays the rehearsal route", async (t) => {
+  if (process.env.CORDON_SKIP_GOLIVE_COPY === "1") {
+    t.skip("nested run on the temp copy");
+    return;
+  }
+  const repo = join(dirname(fileURLToPath(import.meta.url)), "../..");
+  const dir = mkdtempSync(join(tmpdir(), "cordon-page-"));
+  cpSync(join(repo, "README.md"), join(dir, "README.md"));
+  cpSync(join(repo, "STATUS.md"), join(dir, "STATUS.md"));
+  cpSync(join(repo, "web"), join(dir, "web"), {
+    recursive: true,
+    filter: (src) => !src.includes(`${join(repo, "web", "screenshots")}`) && !src.endsWith(`${join("web", "live")}`),
+  });
+  mkdirSync(join(dir, "contracts/scripts"), { recursive: true });
+  cpSync(join(repo, "contracts/README.md"), join(dir, "contracts/README.md"));
+  cpSync(join(repo, "contracts/scripts/hcu-results.json"), join(dir, "contracts/scripts/hcu-results.json"));
+  const modules = join(repo, "contracts/node_modules");
+  if (existsSync(modules)) symlinkSync(modules, join(dir, "contracts/node_modules"));
+
+  const token = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
+  const wired = spawnSync(
+    process.execPath,
+    [join(repo, "scripts/go-live.mjs"), "--skip-check", token, "https://cordon.example/app/"],
+    { cwd: dir, encoding: "utf8" },
+  );
+  assert.equal(wired.status, 0, wired.stderr);
+  assert.match(readFileSync(join(dir, "web/src/deployment.ts"), "utf8"), new RegExp(token));
+
+  const suite = spawnSync(process.execPath, ["--test", "test/client.test.mjs", "test/adapter.test.mjs"], {
+    cwd: join(dir, "web"),
+    encoding: "utf8",
+    env: { ...process.env, CORDON_SKIP_GOLIVE_COPY: "1" },
+  });
+  assert.equal(suite.status, 0, suite.stdout + suite.stderr);
+
+  const { createChainAdapter: createTempAdapter } = await import(pathToFileURL(join(dir, "web/chain.js")).href);
+  globalThis.window = { ethereum: undefined };
+  assert.equal((await createTempAdapter("?stand-in")).mode, "stand-in");
 });

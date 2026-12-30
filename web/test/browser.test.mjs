@@ -8,6 +8,7 @@ import { writeFileSync, mkdtempSync, mkdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEPLOYMENT } from "../deployment.js";
 
 // Chrome lookup that works on Linux and macOS: CHROME, then the macOS app path, then google-chrome.
 function findChrome() {
@@ -99,12 +100,18 @@ async function evaluate(expression) {
   return r.result.value;
 }
 
-async function open({ width, height = 900, reducedMotion = false, query = "pace=0" }) {
+let livePage = false;
+
+async function open({ width, height = 900, reducedMotion = false, query = "pace=0", standIn = !livePage }) {
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 700 });
   await send("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-reduced-motion", value: reducedMotion ? "reduce" : "no-preference" }],
   });
-  await send("Page.navigate", { url: url + "?" + query });
+  const params = new URLSearchParams(query);
+  params.delete("stand-in");
+  const rest = params.toString();
+  const search = standIn ? (rest ? `stand-in&${rest}` : "stand-in") : rest;
+  await send("Page.navigate", { url: url + (search ? "?" + search : "") });
   await waitFor(() => evaluate("document.body.dataset.ready === 'yes'"), "the page to render");
 }
 
@@ -457,6 +464,20 @@ test("the gauge track has an opaque background, not a transparent one", async ()
 const TITLE = "Cordon | Confidential Payments on BSC Testnet";
 const DESCRIPTION = "Send encrypted test-dollar payments on BNB Smart Chain testnet with Zama FHE and verify auditor-only totals without exposing individual amounts.";
 
+async function canonicalLinks() {
+  return evaluate("[...document.querySelectorAll('link[rel=\"canonical\"]')].map((link) => link.href)");
+}
+
+async function assertCanonical() {
+  const links = await canonicalLinks();
+  if (DEPLOYMENT.token === null) {
+    assert.equal(links.length, 0);
+    return;
+  }
+  assert.equal(links.length, 1);
+  assert.match(links[0], /^https:\/\//);
+}
+
 function luminance(rgb) {
   const [r, g, b] = rgb.map((v) => {
     const c = v / 255;
@@ -481,7 +502,6 @@ test("Cordon is in the title, the description and the Open Graph and Twitter tag
       ogDescription: m('meta[property="og:description"]'),
       twitterTitle: m('meta[name="twitter:title"]'),
       twitterDescription: m('meta[name="twitter:description"]'),
-      canonical: document.querySelectorAll('link[rel="canonical"]').length,
       jsonLd: document.querySelectorAll('script[type="application/ld+json"]').length,
     };
   })()`);
@@ -491,7 +511,7 @@ test("Cordon is in the title, the description and the Open Graph and Twitter tag
   assert.equal(meta.description, DESCRIPTION);
   assert.equal(meta.ogDescription, DESCRIPTION);
   assert.equal(meta.twitterDescription, DESCRIPTION);
-  assert.equal(meta.canonical, 0);
+  await assertCanonical();
   assert.equal(meta.jsonLd, 0);
   for (const file of ["robots.txt", "sitemap.xml"]) {
     assert.equal((await fetch(new URL(file, url))).status, 404, `${file} should not exist`);
@@ -794,6 +814,7 @@ const TOKEN = "0x" + "ab".repeat(20);
 
 /** Serves a page whose adapter has mode "live" and whose deployment has a token. Nothing touches a chain. */
 async function withLive(body) {
+  livePage = true;
   const modules = {
     "chain.js": 'export { createChainAdapter } from "./test/fake-live.js";',
     "deployment.js": `export const DEPLOYMENT = { token: "${TOKEN}", payee: { name: "Demo payee", address: "0x${"c4".repeat(20)}" } };`,
@@ -811,6 +832,7 @@ async function withLive(body) {
   try {
     await body();
   } finally {
+    livePage = false;
     await send("Fetch.disable");
     await send("Network.setCacheDisabled", { cacheDisabled: false });
     onPaused = undefined;
@@ -1033,7 +1055,8 @@ for (const { name, width, height } of [
         const title = "Cordon | Confidential Payments on BSC Testnet";
         const description = "Send encrypted test-dollar payments on BNB Smart Chain testnet with Zama FHE and verify auditor-only totals without exposing individual amounts.";
         assert.deepEqual(meta, [title, title, title, description, description, description]);
-        assert.equal(await evaluate("document.querySelectorAll('link[rel=canonical], script[type=\"application/ld+json\"]').length"), 0);
+        await assertCanonical();
+        assert.equal(await evaluate("document.querySelectorAll('script[type=\"application/ld+json\"]').length"), 0);
         const link = (selector) => evaluate(`(() => { const a = document.querySelector('${selector}'); return a && [a.textContent, a.href, a.target, a.rel]; })()`);
         assert.deepEqual(await link("#token-link a"), ["0xabab...abab", "https://testnet.bscscan.com/address/" + TOKEN, "_blank", "noopener noreferrer"]);
         assert.equal(await css("#token-link a", "color"), "rgb(15, 118, 110)");
