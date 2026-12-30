@@ -32,6 +32,7 @@ const SOURCE_FILES = [
   "web/README.md",
   "contracts/README.md",
 ];
+const OPTIONAL_SOURCE_FILES = new Set(["STATUS.md"]);
 const BUILD_SCRIPTS = ["build", "build:live", "check:live"];
 
 export class GoLiveError extends Error {
@@ -205,14 +206,17 @@ export function transformContractsReadme(source, token) {
 
 export function plannedWrites(root, token, pageUrl) {
   const read = (rel) => readFileSync(join(root, rel), "utf8");
-  return {
+  const writes = {
     "web/src/deployment.ts": transformDeployment(read("web/src/deployment.ts"), token),
     "web/index.html": transformIndexHtml(read("web/index.html"), token, pageUrl),
     "README.md": transformReadme(read("README.md"), token),
-    "STATUS.md": transformStatus(read("STATUS.md"), token),
     "web/README.md": transformWebReadme(read("web/README.md"), token),
     "contracts/README.md": transformContractsReadme(read("contracts/README.md"), token),
   };
+  if (existsSync(join(root, "STATUS.md"))) {
+    writes["STATUS.md"] = transformStatus(read("STATUS.md"), token);
+  }
+  return writes;
 }
 
 function walkFiles(dir, acc = []) {
@@ -228,7 +232,11 @@ function walkFiles(dir, acc = []) {
 function snapshotTree(root) {
   const files = new Map();
   const extras = [];
-  for (const rel of SOURCE_FILES) files.set(rel, readFileSync(join(root, rel)));
+  for (const rel of SOURCE_FILES) {
+    const path = join(root, rel);
+    if (!existsSync(path) && OPTIONAL_SOURCE_FILES.has(rel)) continue;
+    files.set(rel, readFileSync(path));
+  }
   const web = join(root, "web");
   for (const name of readdirSync(web)) {
     if (name.endsWith(".js")) files.set(`web/${name}`, readFileSync(join(web, name)));
@@ -292,6 +300,7 @@ export async function goLive({ token, page, cwd, run = defaultRun, viem, skipChe
   const pageUrl = parsePageAddress(page);
   const root = resolve(cwd ?? repoRootFromCwd());
   for (const rel of SOURCE_FILES) {
+    if (OPTIONAL_SOURCE_FILES.has(rel)) continue;
     if (!existsSync(join(root, rel))) throw new GoLiveError(`Missing ${rel} under ${root}.`);
   }
   if (!skipCheck) await checkLive({ token: checksum, cwd: root, rpcUrl, fetch: fetchImpl, viem: loaded });

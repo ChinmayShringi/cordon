@@ -3,7 +3,7 @@
 // Uses a temp copy of the repo files and a fake JSON-RPC server. Never writes the real tree.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, cpSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, cpSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -35,7 +35,9 @@ function sha256(path) {
 }
 
 function realHashes() {
-  return Object.fromEntries(REAL_FILES.map((rel) => [rel, sha256(join(ROOT, rel))]));
+  return Object.fromEntries(
+    REAL_FILES.filter((rel) => rel !== "STATUS.md" || existsSync(join(ROOT, rel))).map((rel) => [rel, sha256(join(ROOT, rel))]),
+  );
 }
 
 const REAL_BEFORE = realHashes();
@@ -43,7 +45,7 @@ const REAL_BEFORE = realHashes();
 function copyRepo() {
   const dir = mkdtempSync(join(tmpdir(), "cordon-golive-"));
   cpSync(join(ROOT, "README.md"), join(dir, "README.md"));
-  cpSync(join(ROOT, "STATUS.md"), join(dir, "STATUS.md"));
+  if (existsSync(join(ROOT, "STATUS.md"))) cpSync(join(ROOT, "STATUS.md"), join(dir, "STATUS.md"));
   cpSync(join(ROOT, "web"), join(dir, "web"), {
     recursive: true,
     filter: (src) => !src.includes(`${join(ROOT, "web", "screenshots")}`) && !src.endsWith(`${join("web", "live")}`),
@@ -58,7 +60,9 @@ function copyRepo() {
 function fileMap(root) {
   const out = {};
   for (const rel of ["web/src/deployment.ts", "web/index.html", "README.md", "STATUS.md", "web/README.md", "contracts/README.md"]) {
-    out[rel] = readFileSync(join(root, rel));
+    const path = join(root, rel);
+    if (rel === "STATUS.md" && !existsSync(path)) continue;
+    out[rel] = readFileSync(path);
   }
   return out;
 }
@@ -193,14 +197,16 @@ test("writes deployment, SEO tags, docs, and stays idempotent", async () => {
   assert.equal(html.includes("Nothing is deployed"), false);
 
   const readme = readFileSync(join(dir, "README.md"), "utf8");
-  const status = readFileSync(join(dir, "STATUS.md"), "utf8");
   const webReadme = readFileSync(join(dir, "web/README.md"), "utf8");
   const contractsReadme = readFileSync(join(dir, "contracts/README.md"), "utf8");
   assert.equal(readme.includes("not deployed yet"), false);
   assert.match(readme, new RegExp(TOKEN));
   assert.match(readme, new RegExp(`https://testnet.bscscan.com/address/${TOKEN}`));
-  assert.match(status, new RegExp(TOKEN));
-  assert.match(status, new RegExp(`https://testnet.bscscan.com/address/${TOKEN}`));
+  if (existsSync(join(dir, "STATUS.md"))) {
+    const status = readFileSync(join(dir, "STATUS.md"), "utf8");
+    assert.match(status, new RegExp(TOKEN));
+    assert.match(status, new RegExp(`https://testnet.bscscan.com/address/${TOKEN}`));
+  }
   assert.equal(webReadme.includes("no contract is deployed"), false);
   assert.match(webReadme, new RegExp(TOKEN));
   assert.match(webReadme, /\?stand-in/);
@@ -212,6 +218,38 @@ test("writes deployment, SEO tags, docs, and stays idempotent", async () => {
   const secondCalls = [];
   await goLive({ token: TOKEN, page: PAGE, cwd: dir, run: recordingRunner(secondCalls), skipCheck: true });
   sameBytes(afterFirst, fileMap(dir));
+});
+
+test("succeeds when STATUS.md is absent and still updates the other files", async () => {
+  const dir = copyRepo();
+  rmSync(join(dir, "STATUS.md"), { force: true });
+  const calls = [];
+  await goLive({ token: TOKEN, page: PAGE, cwd: dir, run: recordingRunner(calls), skipCheck: true });
+  assert.deepEqual(calls, ["build", "build:live", "check:live"]);
+  assert.equal(existsSync(join(dir, "STATUS.md")), false);
+
+  const deployment = readFileSync(join(dir, "web/src/deployment.ts"), "utf8");
+  assert.match(deployment, new RegExp(`token: "${TOKEN}"`));
+  assert.equal(deployment.includes("token: null"), false);
+
+  const html = readFileSync(join(dir, "web/index.html"), "utf8");
+  assert.match(html, /<link rel="canonical" href="https:\/\/cordon.example\/app\/">/);
+  assert.match(html, new RegExp(`Live on BSC testnet at ${TOKEN}`));
+
+  const readme = readFileSync(join(dir, "README.md"), "utf8");
+  const webReadme = readFileSync(join(dir, "web/README.md"), "utf8");
+  const contractsReadme = readFileSync(join(dir, "contracts/README.md"), "utf8");
+  assert.equal(readme.includes("not deployed yet"), false);
+  assert.match(readme, new RegExp(TOKEN));
+  assert.equal(webReadme.includes("no contract is deployed"), false);
+  assert.match(webReadme, new RegExp(TOKEN));
+  assert.equal(contractsReadme.includes("Nothing is deployed"), false);
+  assert.match(contractsReadme, new RegExp(TOKEN));
+
+  const afterFirst = fileMap(dir);
+  await goLive({ token: TOKEN, page: PAGE, cwd: dir, run: recordingRunner([]), skipCheck: true });
+  sameBytes(afterFirst, fileMap(dir));
+  assert.equal(existsSync(join(dir, "STATUS.md")), false);
 });
 
 test("--check passes on a valid fake RPC and fails on each bad field", async () => {

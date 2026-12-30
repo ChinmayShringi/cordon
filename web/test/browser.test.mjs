@@ -4,7 +4,8 @@
 import { test, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { writeFileSync, mkdtempSync, mkdirSync, existsSync } from "node:fs";
+import { writeFileSync, mkdtempSync, mkdirSync, existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,9 +22,8 @@ function findChrome() {
 const webDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const shotsDir = join(webDir, "screenshots");
 const saveShots = process.env.SCREENSHOTS === "1";
-const port = 8781;
-const debugPort = 9341;
-const url = `http://localhost:${port}/`;
+let port;
+let url = "";
 
 let server;
 let chrome;
@@ -53,15 +53,34 @@ async function waitFor(check, what) {
   throw new Error(`timed out waiting for ${what}`);
 }
 
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const chosen = probe.address().port;
+      probe.close(() => resolve(chosen));
+    });
+  });
+}
+
 before(async () => {
-  server = spawn("python3", ["-m", "http.server", String(port), "--directory", webDir], { stdio: "ignore" });
+  port = await freePort();
+  url = `http://127.0.0.1:${port}/`;
+  server = spawn("python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1", "--directory", webDir], { stdio: "ignore" });
   await waitFor(async () => (await fetch(url)).ok, "the local server");
   const profile = mkdtempSync(join(tmpdir(), "chrome-bnb-"));
   chrome = spawn(
     findChrome(),
-    ["--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, "about:blank"],
+    ["--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"],
     { stdio: "ignore" },
   );
+  const debugPort = await waitFor(() => {
+    const path = join(profile, "DevToolsActivePort");
+    if (!existsSync(path)) return "";
+    const value = readFileSync(path, "utf8").split(/\r?\n/)[0].trim();
+    return /^[0-9]+$/.test(value) && value !== "0" ? value : "";
+  }, "Chrome DevToolsActivePort");
   const version = await waitFor(async () => (await fetch(`http://127.0.0.1:${debugPort}/json/version`)).json(), "Chrome");
   ws = new WebSocket(version.webSocketDebuggerUrl);
   await new Promise((r) => ws.addEventListener("open", r));

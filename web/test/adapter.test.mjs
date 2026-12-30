@@ -191,7 +191,7 @@ test("after go-live on a temp copy, the quick page suite still passes and ?stand
   const repo = join(dirname(fileURLToPath(import.meta.url)), "../..");
   const dir = mkdtempSync(join(tmpdir(), "cordon-page-"));
   cpSync(join(repo, "README.md"), join(dir, "README.md"));
-  cpSync(join(repo, "STATUS.md"), join(dir, "STATUS.md"));
+  if (existsSync(join(repo, "STATUS.md"))) cpSync(join(repo, "STATUS.md"), join(dir, "STATUS.md"));
   cpSync(join(repo, "web"), join(dir, "web"), {
     recursive: true,
     filter: (src) => !src.includes(`${join(repo, "web", "screenshots")}`) && !src.endsWith(`${join("web", "live")}`),
