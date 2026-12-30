@@ -1,0 +1,7 @@
+out/
+stills/*.json
+*.mp4
+*.webm
+*.mov
+*.mkv
+*-frames/
