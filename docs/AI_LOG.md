@@ -14,3 +14,4 @@
 | 2026-12-24 | Grok Bot | Showed the name Cordon on the page, from `docs/tasks/bnb-cordon-name.md`. The name was chosen by Taste Studio, part of Grok Bot |
 | 2026-12-25 | Grok Bot | Wallet, network and transaction states behind one chain interface, from `docs/tasks/bnb-chain-ui.md`; reviewed and tested by Claude before merging |
 | 2026-12-25 | Claude Code | The live chain client in `web/src/live/`, its tests against the real contract, the payment list in the contract, and the deploy script |
+| 2026-12-29 | Grok Bot | `scripts/go-live.mjs` and its tests, from `docs/tasks/bnb-golive.md`; reviewed by Claude Code, which ran every suite before and after the switch on a throwaway copy |
